@@ -23,7 +23,7 @@ vec4 :: struct {
 Vert :: struct {
 	vert:  vec3,
 	norm:  vec3,
-	color: vec2,
+	color: vec3,
 }
 
 mat4 :: matrix[4, 4]f32
@@ -31,7 +31,7 @@ mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
 
 screen_width := 800
-screen_height := 800
+screen_height := 600
 img_buf: []vec3
 depth_buf: []f32
 sdl_win: ^sdl3.Window
@@ -68,27 +68,76 @@ bind_frag_proc :: proc(p: frag_proc) {
 // that way we can define something like bind_vert_proc and bind_frag_proc and allow them
 // to work on the mesh data
 draw_triangles :: proc() {
+	p := vec4{}
+	color := vec3{}
 	buf := make([]vec4, len(current_mesh), context.temp_allocator)
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
 		current_vert_proc(&current_mesh[i], &buf[i])
-        // current_frag_proc()
+		// current_frag_proc()
+		normalize(&buf[i])
+		to_raster(&buf[i])
+		if (i + 1) % 3 == 0 {
+			// perspective divide somewhere here?
+			v1 := &buf[i - 2]
+			v2 := &buf[i - 1]
+			v3 := &buf[i]
+			// fmt.println(v1)
+			// fmt.println(v2)
+			// fmt.println(v3)
+			for x in 0 ..< screen_width {
+				for y in 0 ..< screen_height {
+					p.x = f32(x)
+					p.y = f32(y)
+					l1, l2, l3 := get_baricentric_for(&p, v1, v2, v3)
+					if (!(0 <= l1 && l1 <= 1.0 && 0 <= l2 && l2 <= 1.0 && 0 <= l3 && l3 <= 1.0)) {
+						continue
+					}
+					c1 := &current_mesh[i - 2].color
+					c2 := &current_mesh[i - 1].color
+					c3 := &current_mesh[i].color
+					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
+					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
+					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
+					sdl3.SetRenderDrawColorFloat(sdl_render, color.x, color.y, color.z, 1)
+					sdl3.RenderPoint(sdl_render, p.x, p.y)
+				}
+			}
+		}
 	}
 }
 
-// this normalizes NDC, x, y into [0, 1], z unchanged
-normalize :: proc(v: ^vec3) {
-	v.x = (v.x + f32(screen_width) / 2.0) / f32(screen_width)
-	v.y = (v.y + f32(screen_height) / 2.0) / f32(screen_height)
+get_baricentric_for :: proc(p, v1, v2, v3: ^vec4) -> (l1, l2, l3: f32) {
+	det_A := 1.0 / ((v1.x - v3.x) * (v2.y - v3.y) - (v1.y - v3.y) * (v2.x - v3.x))
+	inv_A := det_A * mat2{v2.y - v3.y, v3.x - v2.x, v3.y - v1.y, v1.x - v3.x}
+	B := [2]f32{p.x - v3.x, p.y - v3.y}
+	L := inv_A * B
+	l1 = L.x
+	l2 = L.y
+	l3 = 1 - l1 - l2
+	return l1, l2, l3
 }
 
-to_raster :: proc(v: ^vec3) {
-	v.x = v.x * f32(screen_width)
-	v.y = v.y * f32(screen_height)
+draw_triangle :: proc(v1, v2, v3: ^vec4) {
+}
+
+// this normalizes NDC, x, y into [0, 1], z unchanged
+normalize :: proc(v: ^vec4) {
+	// fmt.println(v)
+	// v.x = (v.x + f32(screen_width) / 2.0) / f32(screen_width)
+	// v.y = (v.y + f32(screen_height) / 2.0) / f32(screen_height)
+	v^.x = (v.x + 1) / 2
+	v^.y = (1 - v.y) / 2
+	// fmt.println(v)
+}
+
+to_raster :: proc(v: ^vec4) {
+	v^.x = v.x * f32(screen_width)
+	v^.y = v.y * f32(screen_height)
 }
 
 basic_vert :: proc(vin: ^Vert, vout: ^vec4) {
-	vout := vec4{vin.norm.x, vin.norm.y, vin.norm.z, 1.0}
+	vout^ = vec4{vin.vert.x, vin.vert.y, vin.vert.z, 1.0}
 }
 
 
@@ -124,11 +173,11 @@ main :: proc() {
 
 
 	triangle := []Vert {
-		{vec3{-0.5, -0.5, 0.0}, {}, {}},
-		{vec3{0.5, -0.5, 0.0}, {}, {}},
-		{vec3{0.0, 0.5, 0.0}, {}, {}},
+		{vec3{-0.5, -0.5, 0.0}, {}, {1.0, 0.0, 0.0}},
+		{vec3{0.5, -0.5, 0.0}, {}, {0.0, 1.0, 0.0}},
+		{vec3{0.0, 0.5, 0.0}, {}, {0.0, 0.0, 1.0}},
 	}
-    bind_vert_proc(basic_vert)
+	bind_vert_proc(basic_vert)
 
 	loop: for {
 		ev: sdl3.Event
@@ -142,7 +191,7 @@ main :: proc() {
 		sdl3.RenderClear(sdl_render)
 
 		bind_mesh(triangle[:])
-        draw_triangles()
+		draw_triangles()
 
 		sdl3.RenderPresent(sdl_render)
 	}

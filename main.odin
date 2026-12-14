@@ -74,21 +74,21 @@ draw_triangles :: proc() {
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
 		current_vert_proc(&current_mesh[i], &buf[i])
-		// current_frag_proc()
+		//TODO: current_frag_proc()
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
-			// perspective divide somewhere here?
+			//TODO: perspective divide somewhere here?
 			v1 := &buf[i - 2]
 			v2 := &buf[i - 1]
 			v3 := &buf[i]
-			// fmt.println(v1)
-			// fmt.println(v2)
-			// fmt.println(v3)
 			for x in 0 ..< screen_width {
 				for y in 0 ..< screen_height {
 					p.x = f32(x)
 					p.y = f32(y)
+                    if !get_winding(v1, v2, v3) {
+                        continue
+                    }
 					l1, l2, l3 := get_baricentric_for(&p, v1, v2, v3)
 					if (!(0 <= l1 && l1 <= 1.0 && 0 <= l2 && l2 <= 1.0 && 0 <= l3 && l3 <= 1.0)) {
 						continue
@@ -107,6 +107,13 @@ draw_triangles :: proc() {
 	}
 }
 
+get_winding :: proc(v0, v1, v2: ^vec4) -> (pos_z: bool) {
+    a := vec3{v2.x - v0.x, v2.y - v0.y, v2.z - v0.z}
+	b := vec3{v1.x - v0.x, v1.y - v0.y, v1.z - v0.z}
+    cross := a.x * b.y - a.y * b.x
+    return cross > 0
+}
+
 get_baricentric_for :: proc(p, v1, v2, v3: ^vec4) -> (l1, l2, l3: f32) {
 	det_A := 1.0 / ((v1.x - v3.x) * (v2.y - v3.y) - (v1.y - v3.y) * (v2.x - v3.x))
 	inv_A := det_A * mat2{v2.y - v3.y, v3.x - v2.x, v3.y - v1.y, v1.x - v3.x}
@@ -123,12 +130,8 @@ draw_triangle :: proc(v1, v2, v3: ^vec4) {
 
 // this normalizes NDC, x, y into [0, 1], z unchanged
 normalize :: proc(v: ^vec4) {
-	// fmt.println(v)
-	// v.x = (v.x + f32(screen_width) / 2.0) / f32(screen_width)
-	// v.y = (v.y + f32(screen_height) / 2.0) / f32(screen_height)
 	v^.x = (v.x + 1) / 2
 	v^.y = (1 - v.y) / 2
-	// fmt.println(v)
 }
 
 to_raster :: proc(v: ^vec4) {

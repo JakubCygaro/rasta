@@ -74,7 +74,6 @@ draw_triangles :: proc() {
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
 		current_vert_proc(&current_mesh[i], &buf[i])
-		//TODO: current_frag_proc()
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
@@ -99,6 +98,7 @@ draw_triangles :: proc() {
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
+                    //TODO: current_frag_proc()
 					sdl3.SetRenderDrawColorFloat(sdl_render, color.x, color.y, color.z, 1)
 					sdl3.RenderPoint(sdl_render, p.x, p.y)
 				}
@@ -188,6 +188,9 @@ main :: proc() {
 			#partial switch ev.type {
 			case .QUIT:
 				break loop
+            case .WINDOW_RESIZED:
+                screen_width = int(ev.display.data1)
+                screen_height = int(ev.display.data2)
 			}
 		}
 		sdl3.SetRenderDrawColorFloat(sdl_render, 0, 0, 0, 1)

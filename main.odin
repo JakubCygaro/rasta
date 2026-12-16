@@ -8,23 +8,9 @@ import "core:os"
 import "core:time"
 import "vendor:sdl3"
 
-vec2 :: struct {
-	x: f32,
-	y: f32,
-}
-raw_vec3 :: [3]f32
-vec3 :: struct {
-	x: f32,
-	y: f32,
-	z: f32,
-}
-raw_vec4 :: [4]f32
-vec4 :: struct {
-	x: f32,
-	y: f32,
-	z: f32,
-	w: f32,
-}
+vec2 :: [2]f32
+vec3 :: [3]f32
+vec4 :: [4]f32
 Vert :: struct {
 	vert:  vec3,
 	norm:  vec3,
@@ -159,6 +145,9 @@ draw_triangles :: proc() {
 		// The original camera space Z coordinate will be placed
 		// into the W component of the homogenous point.
 		// fmt.println(buf[i])
+		// fmt.println(buf[i])
+		buf[i].xyz = buf[i].xyz / buf[i].w
+		// fmt.println(buf[i])
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
@@ -209,14 +198,11 @@ get_baricentric_for :: proc(p, v1, v2, v3: ^vec4) -> (l1, l2, l3: f32) {
 	return l1, l2, l3
 }
 
-draw_triangle :: proc(v1, v2, v3: ^vec4) {
-}
-
 // this normalizes NDC, x, y into [0, 1], z unchanged
 normalize :: proc(v: ^vec4) {
 	v^.x = (v.x + 1) / 2
 	v^.y = (1 - v.y) / 2
-	v^.z = (1 - v.z) / 2
+	// v^.z = (1 - v.z) / 2
 }
 
 to_raster :: proc(v: ^vec4) {
@@ -262,38 +248,23 @@ get_perspective_matrix :: proc(fov, aspect, near, far: f32) -> mat4 {
 }
 
 get_look_at_matrix :: proc(c: ^Camera) -> mat4 {
-	// look_at :=
-	// 	mat4{**c.right, 0,
-	//            **c.up, 0,
-	//            **c.pos_z_dir, 0,
-	//            0, 0, 0, 1} *
-	// 	mat4{1, 0, 0, -c.pos.x,
-	//            0, 1, 0, -c.pos.y,
-	//            0, 0, 1, -c.pos.z,
-	//            0, 0, 0, 1}
-    p := raw_vec3{**c.pos}
-    r := raw_vec3{**c.right}
-    u := raw_vec3{**c.up}
-    d := raw_vec3{**c.pos_z_dir}
+    // fmt.println("get_look_at_matrix cam", c)
 	look_at :=
-		mat4{**c.right, -linalg.dot(p, r),
-            **c.up, -linalg.dot(p, u),
-            -c.pos_z_dir.x, -c.pos_z_dir.y, -c.pos_z_dir.z, linalg.dot(p, d),
-            0, 0, 0, 1}
+		mat4{**c.right, 0, **c.up, 0, **c.pos_z_dir, 0, 0, 0, 0, 1} *
+		mat4{1, 0, 0, -c.pos.x, 0, 1, 0, -c.pos.y, 0, 0, 1, -c.pos.z, 0, 0, 0, 1}
+	// look_at :=
+	// 	mat4{**c.right, -linalg.dot(p, r),
+	//            **c.up, -linalg.dot(p, u),
+	//            -c.pos_z_dir.x, -c.pos_z_dir.y, -c.pos_z_dir.z, linalg.dot(p, d),
+	//            0, 0, 0, 1}
 	return look_at
 }
 
 compute_camera :: proc(cam: ^Camera) {
-	t: raw_vec3 = compress_values(**cam.target)
-	p: raw_vec3 = compress_values(**cam.pos)
-	d := linalg.normalize(p - t)
-	up: raw_vec3 = {0, 1, 0}
-	r := linalg.normalize(linalg.cross(up, d))
-	u := linalg.normalize(linalg.cross(d, r))
-
-	cam^.pos_z_dir = vec3{**d}
-	cam^.right = vec3{**r}
-	cam^.up = vec3{**u}
+	cam^.pos_z_dir = linalg.normalize(cam.pos - cam.target)
+	up: vec3 = {0, 1, 0}
+	cam^.right = linalg.normalize(linalg.cross(up, cam.pos_z_dir))
+	cam^.up = linalg.normalize(linalg.cross(cam.pos_z_dir, cam.right))
 }
 
 
@@ -368,15 +339,18 @@ main :: proc() {
 
 
 	triangle := []Vert {
-		{vec3{-0.5, -0.5, 0.0}, {}, {1.0, 0.0, 0.0}},
-		{vec3{0.5, -0.5, 0.0}, {}, {0.0, 1.0, 0.0}},
-		{vec3{0.0, 0.5, 0.0}, {}, {0.0, 0.0, 1.0}},
+		{vec3{-0.5, 0.0, 0.0}, {}, {1.0, 0.0, 0.0}},
+		{vec3{0.5, 0.0, 0.0}, {}, {0.0, 1.0, 0.0}},
+		{vec3{0.0, 1.0, 0.0}, {}, {0.0, 0.0, 1.0}},
 	}
-	camera.pos = vec3{0, 0, 15}
-	camera.target = vec3{}
+	camera.pos = vec3{0, 0, 4}
+	camera.target = vec3{0, 0, 0}
 	bind_vert_proc(basic_vert)
-	proj = get_perspective_matrix(90, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
-    DO_FACE_CULLING = false
+
+	model = linalg.identity(mat4)
+    proj = get_perspective_matrix(90, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
+
+	DO_FACE_CULLING = false
 	bind_mesh(triangle[:])
 	rot: f32 = 0.0
 	loop: for {
@@ -395,16 +369,17 @@ main :: proc() {
 
 		r := get_rotation_matrix(vec3{0, 1.0, 0}, rot)
 		model = r * linalg.identity(mat4)
-        camera.pos.z += 1.1
+		camera.pos.z -= 0.1
 		compute_camera(&camera)
 		view = get_look_at_matrix(&camera)
-        fmt.println("view", view)
-        fmt.println("proj", proj)
+		// fmt.println("view", view)
+		// fmt.println("proj", proj)
 		draw_triangles()
 
 
 		rot += 0.02
 		sdl3.RenderPresent(sdl_render)
 		time.sleep(time.Millisecond * 10)
+		// break loop
 	}
 }

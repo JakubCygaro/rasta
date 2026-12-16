@@ -1,5 +1,6 @@
 package main
 
+import "core:slice"
 import "core:c"
 import "core:fmt"
 import "core:math"
@@ -28,7 +29,7 @@ Camera :: struct {
 screen_width := 800
 screen_height := 600
 img_buf: []vec3
-depth_buf: []f32
+depth_buf: []u16
 sdl_win: ^sdl3.Window
 sdl_render: ^sdl3.Renderer
 
@@ -137,17 +138,12 @@ draw_triangles :: proc() {
 	p := vec4{}
 	color := vec3{}
 	buf := make([]vec4, len(current_mesh), context.temp_allocator)
+    slice.fill(depth_buf, math.max(u16))
+
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
 		current_vert_proc(&current_mesh[i], &buf[i])
-		//TODO: perspective divide has to be applied to projected camera space
-		// coordinates. So esentially to the result of current_vert_proc
-		// The original camera space Z coordinate will be placed
-		// into the W component of the homogenous point.
-		// fmt.println(buf[i])
-		// fmt.println(buf[i])
 		buf[i].xyz = buf[i].xyz / buf[i].w
-		// fmt.println(buf[i])
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
@@ -172,7 +168,15 @@ draw_triangles :: proc() {
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
 					//TODO: current_frag_proc()
-					sdl3.SetRenderDrawColorFloat(sdl_render, color.x, color.y, color.z, 1)
+					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
+					depth_16 := u16(depth * f32(math.max(u16)))
+					depth_idx := y * screen_width + x - 1
+					if depth_buf[depth_idx] < depth_16 {
+						continue
+					} else {
+						depth_buf[depth_idx] = depth_16
+					}
+					sdl3.SetRenderDrawColorFloat(sdl_render, **color, 1)
 					sdl3.RenderPoint(sdl_render, p.x, p.y)
 				}
 			}
@@ -248,7 +252,7 @@ get_perspective_matrix :: proc(fov, aspect, near, far: f32) -> mat4 {
 }
 
 get_look_at_matrix :: proc(c: ^Camera) -> mat4 {
-    // fmt.println("get_look_at_matrix cam", c)
+	// fmt.println("get_look_at_matrix cam", c)
 	look_at :=
 		mat4{**c.right, 0, **c.up, 0, **c.pos_z_dir, 0, 0, 0, 0, 1} *
 		mat4{1, 0, 0, -c.pos.x, 0, 1, 0, -c.pos.y, 0, 0, 1, -c.pos.z, 0, 0, 0, 1}
@@ -268,9 +272,9 @@ compute_camera :: proc(cam: ^Camera) {
 }
 
 
-init :: proc() {
+init_buffers :: proc() {
 	img_buf = make([]vec3, screen_width * screen_height)
-	depth_buf = make([]f32, screen_width * screen_height)
+	depth_buf = make([]u16, screen_width * screen_height)
 }
 
 cube := [?]Vert {
@@ -313,7 +317,7 @@ cube := [?]Vert {
 }
 
 main :: proc() {
-	init()
+	init_buffers()
 	defer delete(img_buf)
 	defer delete(depth_buf)
 
@@ -348,10 +352,10 @@ main :: proc() {
 	bind_vert_proc(basic_vert)
 
 	model = linalg.identity(mat4)
-    proj = get_perspective_matrix(90, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
+	proj = get_perspective_matrix(45, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
 
 	DO_FACE_CULLING = false
-	bind_mesh(triangle[:])
+	bind_mesh(cube[:])
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -362,6 +366,16 @@ main :: proc() {
 			case .WINDOW_RESIZED:
 				screen_width = int(ev.display.data1)
 				screen_height = int(ev.display.data2)
+				delete(img_buf)
+				delete(depth_buf)
+				init_buffers()
+			case .KEY_DOWN:
+				if ev.key.key == sdl3.K_W {
+					camera.pos += -camera.pos_z_dir * 0.02
+				}
+				if ev.key.key == sdl3.K_S {
+					camera.pos -= -camera.pos_z_dir * 0.02
+				}
 			}
 		}
 		sdl3.SetRenderDrawColorFloat(sdl_render, 0, 0, 0, 1)
@@ -369,7 +383,7 @@ main :: proc() {
 
 		r := get_rotation_matrix(vec3{0, 1.0, 0}, rot)
 		model = r * linalg.identity(mat4)
-		camera.pos.z -= 0.1
+		// camera.pos.z -= 0.1
 		compute_camera(&camera)
 		view = get_look_at_matrix(&camera)
 		// fmt.println("view", view)

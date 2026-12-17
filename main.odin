@@ -24,6 +24,7 @@ bufs := r.Buffers{}
 sh := r.Shader{}
 shd := ShaderData{}
 camera := r.Camera{}
+camera_speed: f32 = 0.05
 
 init_buffers :: proc() {
 	bufs.surface = sdl3.GetWindowSurface(sdl_win)
@@ -38,6 +39,16 @@ basic_vert :: proc(d: rawptr, vin: ^r.Vert, vout: ^r.vec4) {
 }
 basic_frag :: proc(d: rawptr, vin: ^r.Vert, cout: ^r.vec4) {
 	cout^ = {.1, .4, .6, 1.0}
+}
+
+camera_rotate :: proc(yaw, pitch: f32) {
+	camera.yaw += math.to_radians(yaw)
+	camera.pitch -= math.to_radians(pitch)
+	camera.pitch = math.clamp(camera.pitch, -89, 89)
+	camera.front.x = math.cos(camera.yaw) * math.cos(camera.pitch)
+	camera.front.z = math.sin(camera.yaw) * math.cos(camera.pitch)
+	camera.front.y = math.sin(camera.pitch)
+	camera.pos_z_dir = linalg.normalize(-camera.front)
 }
 
 main :: proc() {
@@ -62,22 +73,23 @@ main :: proc() {
 	defer sdl3.DestroySurface(bufs.surface)
 	defer sdl3.DestroyWindow(sdl_win)
 	sdl3.SetWindowPosition(sdl_win, sdl3.WINDOWPOS_CENTERED, sdl3.WINDOWPOS_CENTERED)
+	_ = sdl3.SetWindowMouseGrab(sdl_win, true)
+	_ = sdl3.HideCursor()
 
-
+	//TODO: camera movement
 	camera.pos = {0, 0, 4}
-	camera.target = {0, 0, 0}
-    sh.vs = basic_vert
-    sh.fs = basic_frag
-    sh.data = &shd
-    r.bind_shader(sh)
-    r.bind_bufs(&bufs)
-    r.set_dims(screen_width, screen_height)
+	camera.front = {0, 0, -1}
+	sh.vs = basic_vert
+	sh.fs = basic_frag
+	sh.data = &shd
+	r.bind_shader(sh)
+	r.bind_bufs(&bufs)
+	r.set_dims(screen_width, screen_height)
 
 	shd.model = linalg.identity(r.mat4)
 	shd.proj = r.get_perspective_matrix(45, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
-    r.DO_FACE_CULLING = .NONE
-    r.bind_mesh(cube[:])
-
+	r.DO_FACE_CULLING = .NONE
+	r.bind_mesh(cube[:])
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -88,6 +100,7 @@ main :: proc() {
 			case .WINDOW_RESIZED:
 				screen_width = int(ev.display.data1)
 				screen_height = int(ev.display.data2)
+				r.set_dims(screen_width, screen_height)
 				delete(bufs.depth)
 				init_buffers()
 				shd.proj = r.get_perspective_matrix(
@@ -98,18 +111,37 @@ main :: proc() {
 				)
 			case .KEY_DOWN:
 				if ev.key.key == sdl3.K_W {
-					camera.pos += -camera.pos_z_dir * 0.02
+					camera.pos += camera.front * camera_speed
 				}
 				if ev.key.key == sdl3.K_S {
-					camera.pos -= -camera.pos_z_dir * 0.02
+					camera.pos -= camera.front * camera_speed
 				}
+				if ev.key.key == sdl3.K_D {
+					camera.pos += camera.right * camera_speed
+				}
+				if ev.key.key == sdl3.K_A {
+					camera.pos -= camera.right * camera_speed
+				}
+				if ev.key.key == sdl3.K_SPACE {
+					camera.pos += camera.up * camera_speed
+				}
+				if ev.key.key == sdl3.K_C {
+					camera.pos -= camera.up * camera_speed
+				}
+				if ev.key.key == sdl3.K_ESCAPE {
+					break loop
+				}
+			case .MOUSE_MOTION:
+				camera_rotate(ev.motion.xrel, ev.motion.yrel)
+				r.compute_camera(&camera)
 			}
 		}
-		r.clear_color(255, 100, 0)
+		r.clear_color(0, 0, 0)
 		rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
 		shd.model = rotm * linalg.identity(r.mat4)
 		r.compute_camera(&camera)
 		shd.view = r.get_look_at_matrix(&camera)
+		//TODO: fix the cube stretch
 		r.draw_triangles()
 
 

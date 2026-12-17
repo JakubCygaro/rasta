@@ -76,7 +76,7 @@ get_look_at_matrix :: proc(c: ^Camera) -> mat4 {
 }
 
 compute_camera :: proc(cam: ^Camera) {
-	cam^.pos_z_dir = linalg.normalize(cam.pos - cam.target)
+	cam^.pos_z_dir = linalg.normalize(-cam.front)
 	up: vec3 = {0, 1, 0}
 	cam^.right = linalg.normalize(linalg.cross(up, cam.pos_z_dir))
 	cam^.up = linalg.normalize(linalg.cross(cam.pos_z_dir, cam.right))

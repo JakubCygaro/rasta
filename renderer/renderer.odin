@@ -1,5 +1,6 @@
 package renderer
 
+import "core:fmt"
 import "core:c"
 import "core:math"
 import "core:slice"
@@ -13,7 +14,8 @@ mat4 :: matrix[4, 4]f32
 mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
 Camera :: struct {
-	pos, target, pos_z_dir, right, up: vec3,
+	pos, pos_z_dir, right, up, front: vec3,
+    pitch, yaw: f32
 }
 
 Vert :: struct {
@@ -100,6 +102,7 @@ draw_triangles :: proc() {
 	for _, i in buf {
 		vs(d, &_mesh[i], &buf[i])
 		buf[i].xyz = buf[i].xyz / buf[i].w
+        fmt.println(buf[i])
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
@@ -134,6 +137,9 @@ draw_triangles :: proc() {
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
 
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
+                    if(depth > 1.0 || depth < 0.0){
+                        continue
+                    }
 					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth

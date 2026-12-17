@@ -1,11 +1,11 @@
 package main
 
-import "core:slice"
 import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
+import "core:slice"
 import "core:time"
 import "vendor:sdl3"
 
@@ -130,15 +130,23 @@ DO_FACE_CULLING := true
 // - rasterize whatever comes into the raster space
 // - figure out fragment shading (depth buffer and shit)
 
-// lets say that this function expects stuff to already be in NDC
-// whatever happens before is not of its concern
-// that way we can define something like bind_vert_proc and bind_frag_proc and allow them
-// to work on the mesh data
+// clear_color :: proc {
+// 	clear_color_f3,
+// 	clear_color_v3,
+// }
+//
+// clear_color_f3 :: proc(r, g, b: f32) {
+// 	slice.fill(img_buf, compress_values(r, g, b))
+// }
+// clear_color_v3 :: proc(c: vec3) {
+// 	slice.fill(img_buf, c)
+// }
+
 draw_triangles :: proc() {
 	p := vec4{}
 	color := vec3{}
 	buf := make([]vec4, len(current_mesh), context.temp_allocator)
-    slice.fill(depth_buf, math.max(u16))
+	slice.fill(depth_buf, u16(0xffff))
 
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
@@ -150,8 +158,13 @@ draw_triangles :: proc() {
 			v1 := &buf[i - 2]
 			v2 := &buf[i - 1]
 			v3 := &buf[i]
-			for x in 0 ..< screen_width {
-				for y in 0 ..< screen_height {
+			b_tl, b_br: [2]int
+			b_tl.x = int(math.min(v1.x, v2.x, v3.x))
+			b_tl.y = int(math.min(v1.y, v2.y, v3.y))
+			b_br.x = int(math.max(v1.x, v2.x, v3.x))
+			b_br.y = int(math.max(v1.y, v2.y, v3.y))
+			for x in b_tl.x ..< math.min(b_br.x + 1, screen_width) {
+				for y in b_tl.y ..< math.min(b_br.y + 1, screen_height) {
 					p.x = f32(x)
 					p.y = f32(y)
 					if DO_FACE_CULLING && !get_winding(v1, v2, v3) {
@@ -169,7 +182,7 @@ draw_triangles :: proc() {
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
 					//TODO: current_frag_proc()
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
-					depth_16 := u16(depth * f32(math.max(u16)))
+					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * screen_width + x - 1
 					if depth_buf[depth_idx] < depth_16 {
 						continue
@@ -252,15 +265,9 @@ get_perspective_matrix :: proc(fov, aspect, near, far: f32) -> mat4 {
 }
 
 get_look_at_matrix :: proc(c: ^Camera) -> mat4 {
-	// fmt.println("get_look_at_matrix cam", c)
 	look_at :=
 		mat4{**c.right, 0, **c.up, 0, **c.pos_z_dir, 0, 0, 0, 0, 1} *
 		mat4{1, 0, 0, -c.pos.x, 0, 1, 0, -c.pos.y, 0, 0, 1, -c.pos.z, 0, 0, 0, 1}
-	// look_at :=
-	// 	mat4{**c.right, -linalg.dot(p, r),
-	//            **c.up, -linalg.dot(p, u),
-	//            -c.pos_z_dir.x, -c.pos_z_dir.y, -c.pos_z_dir.z, linalg.dot(p, d),
-	//            0, 0, 0, 1}
 	return look_at
 }
 
@@ -380,14 +387,11 @@ main :: proc() {
 		}
 		sdl3.SetRenderDrawColorFloat(sdl_render, 0, 0, 0, 1)
 		sdl3.RenderClear(sdl_render)
-
+		// clear_color(1, 0.2, 0)
 		r := get_rotation_matrix(vec3{0, 1.0, 0}, rot)
 		model = r * linalg.identity(mat4)
-		// camera.pos.z -= 0.1
 		compute_camera(&camera)
 		view = get_look_at_matrix(&camera)
-		// fmt.println("view", view)
-		// fmt.println("proj", proj)
 		draw_triangles()
 
 

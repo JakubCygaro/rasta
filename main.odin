@@ -31,7 +31,8 @@ screen_height := 600
 img_buf: []vec3
 depth_buf: []u16
 sdl_win: ^sdl3.Window
-sdl_render: ^sdl3.Renderer
+sdl_surface: ^sdl3.Surface
+// sdl_render: ^sdl3.Renderer
 
 
 current_mesh: []Vert
@@ -130,17 +131,18 @@ DO_FACE_CULLING := true
 // - rasterize whatever comes into the raster space
 // - figure out fragment shading (depth buffer and shit)
 
-// clear_color :: proc {
-// 	clear_color_f3,
-// 	clear_color_v3,
-// }
-//
-// clear_color_f3 :: proc(r, g, b: f32) {
-// 	slice.fill(img_buf, compress_values(r, g, b))
-// }
-// clear_color_v3 :: proc(c: vec3) {
-// 	slice.fill(img_buf, c)
-// }
+clear_color :: proc {
+	clear_color_f3,
+	clear_color_v3,
+}
+
+clear_color_f3 :: proc(r, g, b: u8) {
+    sdl3.FillSurfaceRect(sdl_surface, nil,
+        sdl3.MapRGBA(sdl3.GetPixelFormatDetails(sdl_surface.format), nil, r, g, b, 1))
+}
+clear_color_v3 :: proc(c: vec3) {
+    clear_color_f3(u8(c.r), u8(c.g), u8(c.b))
+}
 
 draw_triangles :: proc() {
 	p := vec4{}
@@ -189,8 +191,9 @@ draw_triangles :: proc() {
 					} else {
 						depth_buf[depth_idx] = depth_16
 					}
-					sdl3.SetRenderDrawColorFloat(sdl_render, **color, 1)
-					sdl3.RenderPoint(sdl_render, p.x, p.y)
+					sdl3.WriteSurfacePixelFloat(sdl_surface, c.int(p.x), c.int(p.y), **color, 1)
+					// sdl3.SetRenderDrawColorFloat(sdl_render, **color, 1)
+					// sdl3.RenderPoint(sdl_render, p.x, p.y)
 				}
 			}
 		}
@@ -333,18 +336,17 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer sdl3.Quit()
-
-	if !sdl3.CreateWindowAndRenderer(
+	if sdl_win = sdl3.CreateWindow(
 		"rasta",
 		c.int(screen_width),
 		c.int(screen_height),
 		{.RESIZABLE},
-		&sdl_win,
-		&sdl_render,
-	) {
+	); sdl_win == nil {
 		fmt.printfln("%s", sdl3.GetError())
 		os.exit(1)
 	}
+	sdl_surface = sdl3.GetWindowSurface(sdl_win)
+	defer sdl3.DestroySurface(sdl_surface)
 	defer sdl3.DestroyWindow(sdl_win)
 	sdl3.SetWindowPosition(sdl_win, sdl3.WINDOWPOS_CENTERED, sdl3.WINDOWPOS_CENTERED)
 
@@ -376,6 +378,8 @@ main :: proc() {
 				delete(img_buf)
 				delete(depth_buf)
 				init_buffers()
+                sdl_surface = sdl3.GetWindowSurface(sdl_win)
+                proj = get_perspective_matrix(45, f32(screen_width) / f32(screen_height), 0.1, 1000.0)
 			case .KEY_DOWN:
 				if ev.key.key == sdl3.K_W {
 					camera.pos += -camera.pos_z_dir * 0.02
@@ -385,9 +389,7 @@ main :: proc() {
 				}
 			}
 		}
-		sdl3.SetRenderDrawColorFloat(sdl_render, 0, 0, 0, 1)
-		sdl3.RenderClear(sdl_render)
-		// clear_color(1, 0.2, 0)
+		clear_color(255, 100, 0)
 		r := get_rotation_matrix(vec3{0, 1.0, 0}, rot)
 		model = r * linalg.identity(mat4)
 		compute_camera(&camera)
@@ -396,7 +398,7 @@ main :: proc() {
 
 
 		rot += 0.02
-		sdl3.RenderPresent(sdl_render)
+		sdl3.UpdateWindowSurface(sdl_win)
 		time.sleep(time.Millisecond * 10)
 		// break loop
 	}

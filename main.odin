@@ -49,6 +49,7 @@ camera_rotate :: proc(yaw, pitch: f32) {
 	camera.front.z = math.sin(camera.yaw) * math.cos(camera.pitch)
 	camera.front.y = math.sin(camera.pitch)
 	camera.pos_z_dir = linalg.normalize(-camera.front)
+    fmt.println(camera)
 }
 
 main :: proc() {
@@ -137,11 +138,14 @@ main :: proc() {
 			}
 		}
 		r.clear_color(0, 0, 0)
+        r.clear_depth()
 		rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
 		shd.model = rotm * linalg.identity(r.mat4)
 		r.compute_camera(&camera)
 		shd.view = r.get_look_at_matrix(&camera)
 		//TODO: fix the cube stretch
+		r.draw_triangles()
+		shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
 		r.draw_triangles()
 
 

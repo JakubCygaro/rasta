@@ -1,7 +1,7 @@
 package renderer
 
-import "core:fmt"
 import "core:c"
+import "core:fmt"
 import "core:math"
 import "core:slice"
 import "vendor:sdl3"
@@ -15,7 +15,7 @@ mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
 Camera :: struct {
 	pos, pos_z_dir, right, up, front: vec3,
-    pitch, yaw: f32
+	pitch, yaw:                       f32,
 }
 
 Vert :: struct {
@@ -62,7 +62,7 @@ bind_bufs :: proc(b: ^Buffers) {
 	_bufs = b
 }
 set_dims :: proc(w, h: int) {
-    _w, _h = w, h
+	_w, _h = w, h
 }
 
 DO_FACE_CULLING: FaceCull = .FRONT
@@ -82,6 +82,16 @@ clear_color_f3 :: proc(r, g, b: u8) {
 clear_color_v3 :: proc(c: vec3) {
 	clear_color_f3(u8(c.r), u8(c.g), u8(c.b))
 }
+clear_depth :: proc {
+    clear_depth_max,
+    clear_depth_u16,
+}
+clear_depth_max :: proc() {
+	slice.fill(_bufs.depth, u16(0xffff))
+}
+clear_depth_u16 :: proc(d: u16) {
+	slice.fill(_bufs.depth, d)
+}
 
 
 // Vladimir Liberal: Nothing is to be done
@@ -96,13 +106,12 @@ draw_triangles :: proc() {
 	p := vec4{}
 	color := vec3{}
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
-	slice.fill(_bufs.depth, u16(0xffff))
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
 	for _, i in buf {
 		vs(d, &_mesh[i], &buf[i])
 		buf[i].xyz = buf[i].xyz / buf[i].w
-        fmt.println(buf[i])
+		// fmt.println(buf[i])
 		normalize(&buf[i])
 		to_raster(&buf[i])
 		if (i + 1) % 3 == 0 {
@@ -132,14 +141,14 @@ draw_triangles :: proc() {
 					if (!(0 <= l1 && l1 <= 1.0 && 0 <= l2 && l2 <= 1.0 && 0 <= l3 && l3 <= 1.0)) {
 						continue
 					}
+					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
+					if (depth > 1.0 || depth < 0.0) {
+						continue
+					}
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
 
-					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
-                    if(depth > 1.0 || depth < 0.0){
-                        continue
-                    }
 					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth

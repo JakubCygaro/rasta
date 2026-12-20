@@ -3,6 +3,7 @@ package renderer
 import "core:c"
 import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import "core:slice"
 import "vendor:sdl3"
 
@@ -35,7 +36,7 @@ Shader :: struct {
 	fs:   frag_proc,
 	data: rawptr,
 }
-vert_proc :: proc(data: rawptr, vin: ^Vert, vout: ^vec4)
+vert_proc :: proc(data: rawptr, vin: ^Vert) -> vec4
 frag_proc :: proc(data: rawptr, vin: ^Vert, cout: ^vec4)
 
 Buffers :: struct {
@@ -51,6 +52,8 @@ _bufs: ^Buffers
 _shader: Shader
 @(private)
 _mesh: []Vert
+@(private)
+_near, _far: f32
 
 bind_mesh :: proc(m: []Vert) {
 	_mesh = m
@@ -63,6 +66,9 @@ bind_bufs :: proc(b: ^Buffers) {
 }
 set_dims :: proc(w, h: int) {
 	_w, _h = w, h
+}
+set_near_far :: proc(n, f: f32) {
+	_near, _far = n, f
 }
 
 DO_FACE_CULLING: FaceCull = .FRONT
@@ -83,8 +89,8 @@ clear_color_v3 :: proc(c: vec3) {
 	clear_color_f3(u8(c.r), u8(c.g), u8(c.b))
 }
 clear_depth :: proc {
-    clear_depth_max,
-    clear_depth_u16,
+	clear_depth_max,
+	clear_depth_u16,
 }
 clear_depth_max :: proc() {
 	slice.fill(_bufs.depth, u16(0xffff))
@@ -92,59 +98,196 @@ clear_depth_max :: proc() {
 clear_depth_u16 :: proc(d: u16) {
 	slice.fill(_bufs.depth, d)
 }
+@(private)
+clip_zw :: proc(z, w: f32) -> bool {
+	return -w < z && z < w
+}
+@(private)
+Clipped :: struct {
+	vert, color: vec4,
+}
+@(private)
+clip_eq := [?]vec4 {
+	//   Z + W > 0
+	{0, 0, 1, 1},
+	// - Z + W > 0
+	{0, 0, -1, 1},
+}
 
+@(private)
+clip_intersect_edge :: proc(t0, t1: Clipped, v0, v1: f32) -> Clipped {
+	t := v0 / (v0 - v1)
 
-// Vladimir Liberal: Nothing is to be done
-// - figure out how to transform world space into camera space
-// - camera space into screen space (onto the frustrum)
-// - z divide happens when projecting onto the frustrum
-// - from screen space (the frustrum/near plane) into NDC
-// - figure out how to transform NDC (homogenous clip space) into raster space
-// - rasterize whatever comes into the raster space
-// - figure out fragment shading (depth buffer and shit)
+	v: Clipped
+	v.vert = (1 - t) * t0.vert + t * t1.vert
+	v.color = (1 - t) * t0.color + t * t1.color
+	return v
+}
+
+@(private)
+clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
+	result_ptr := 0
+	values := [3]f32 {
+		0 = linalg.dot(triangle[0].vert, eq),
+		1 = linalg.dot(triangle[1].vert, eq),
+		2 = linalg.dot(triangle[2].vert, eq),
+	}
+	mask: u8 = (values[0] < 0.0 ? 1 : 0) | (values[1] < 0.0 ? 2 : 0) | (values[2] < 0.0 ? 4 : 0)
+	switch mask {
+	case 0b000:
+		result[result_ptr] = triangle[0]; result_ptr += 1
+		result[result_ptr] = triangle[1]; result_ptr += 1
+		result[result_ptr] = triangle[2]; result_ptr += 1
+		return 3
+	case 0b001:
+		v01 := clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
+		v02 := clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
+		result[result_ptr] = v01; result_ptr += 1
+		result[result_ptr] = triangle[1]; result_ptr += 1
+		result[result_ptr] = triangle[2]; result_ptr += 1
+		result[result_ptr] = v01; result_ptr += 1
+		result[result_ptr] = triangle[2]; result_ptr += 1
+		result[result_ptr] = v02; result_ptr += 1
+		return 6
+	case 0b010:
+		v10 := clip_intersect_edge(triangle[1], triangle[0], values[1], values[0])
+		v12 := clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
+		result[result_ptr] = triangle[0]; result_ptr += 1
+		result[result_ptr] = v10; result_ptr += 1
+		result[result_ptr] = triangle[2]; result_ptr += 1
+		result[result_ptr] = v10; result_ptr += 1
+		result[result_ptr] = v12; result_ptr += 1
+		result[result_ptr] = triangle[2]; result_ptr += 1
+		return 6
+	case 0b100:
+		v20 := clip_intersect_edge(triangle[2], triangle[0], values[2], values[0])
+		v21 := clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
+		result[result_ptr] = triangle[0]; result_ptr += 1
+		result[result_ptr] = triangle[1]; result_ptr += 1
+		result[result_ptr] = v21; result_ptr += 1
+		result[result_ptr] = triangle[0]; result_ptr += 1
+		result[result_ptr] = v21; result_ptr += 1
+		result[result_ptr] = v20; result_ptr += 1
+		return 6
+	case 0b110:
+		result[result_ptr] = triangle[0]; result_ptr += 1
+		result[result_ptr] = clip_intersect_edge(
+			triangle[1],
+			triangle[0],
+			values[1],
+			values[0],
+		); result_ptr += 1
+		result[result_ptr] = clip_intersect_edge(
+			triangle[2],
+			triangle[0],
+			values[2],
+			values[0],
+		); result_ptr += 1
+		return 3
+	case 0b101:
+		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
+		result_ptr += 1
+		result[result_ptr] = triangle[1]
+		result_ptr += 1
+		result[result_ptr] = clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
+		result_ptr += 1
+		return 3
+	case 0b011:
+		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
+		result_ptr += 1
+		result[result_ptr] = clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
+		result_ptr += 1
+		result[result_ptr] = triangle[2]
+		result_ptr += 1
+		return 3
+	case 0b111:
+		return 0
+	}
+	return 0
+}
+// @(private)
+// clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
+// 	result: [12]Clipped
+// 	for eq in clip_eq {
+// 		result_end := 0
+// 		for triangle := begin; triangle < end; triangle += 3 {
+// 			result_end += clip_triangle(verts[begin:end], result[result_end:], eq)
+// 		}
+// 		copy(verts[begin:], result[:result_end])
+// 	}
+// 	return len(verts)
+// }
+@(private)
+clip_triangles :: proc(t0, t1, t2: Clipped, out: []Clipped) -> int {
+	trig := [3]Clipped{t0, t1, t2}
+	result_end := 0
+	for eq in clip_eq {
+		result_end += clip_triangle(trig[:], out[result_end:], eq)
+	}
+	return result_end
+}
 draw_triangles :: proc() {
 	p := vec4{}
 	color := vec3{}
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
-	for _, i in buf {
-		vs(d, &_mesh[i], &buf[i])
-		buf[i].xyz = buf[i].xyz / buf[i].w
-		// fmt.println(buf[i])
-		normalize(&buf[i])
-		to_raster(&buf[i])
-		if (i + 1) % 3 == 0 {
-			v1 := &buf[i - 2]
-			v2 := &buf[i - 1]
-			v3 := &buf[i]
-			c1, c2, c3: vec4
-			fs(d, &_mesh[i - 2], &c1)
-			fs(d, &_mesh[i - 1], &c1)
-			fs(d, &_mesh[i - 0], &c1)
+	for i := 0; i < len(_mesh); i += 3 {
+		clipped: [12]Clipped
+		clipped[0].vert = vs(d, &_mesh[i + 0])
+		clipped[1].vert = vs(d, &_mesh[i + 1])
+		clipped[2].vert = vs(d, &_mesh[i + 2])
+		if DO_FACE_CULLING != .NONE &&
+		   (!get_winding(&clipped[0].vert, &clipped[1].vert, &clipped[1].vert) &&
+				   DO_FACE_CULLING == .FRONT) {
+			continue
+		}
+		clipped[0].color = _mesh[i + 0].color
+		clipped[1].color = _mesh[i + 1].color
+		clipped[2].color = _mesh[i + 2].color
+		fs(d, &_mesh[i + 0], &clipped[0].color)
+		fs(d, &_mesh[i + 1], &clipped[1].color)
+		fs(d, &_mesh[i + 2], &clipped[2].color)
+
+		// clipped_end := clip_triangles(clipped[:], 0, 3)
+		clipped_end := clip_triangles(clipped[0], clipped[1], clipped[2], clipped[:])
+		for ci := 0; ci < clipped_end; ci += 3 {
+			// clip space
+			v1 := &clipped[ci + 0].vert
+			v2 := &clipped[ci + 1].vert
+			v3 := &clipped[ci + 2].vert
+			//
+			v1.xyz /= v1.w
+			v2.xyz /= v2.w
+			v3.xyz /= v3.w
+			normalize(v1)
+			normalize(v2)
+			normalize(v3)
+			to_raster(v1)
+			to_raster(v2)
+			to_raster(v3)
+			// bounds: top-left & bottom-right
 			b_tl, b_br: [2]int
 			b_tl.x = int(math.min(v1.x, v2.x, v3.x))
 			b_tl.y = int(math.min(v1.y, v2.y, v3.y))
 			b_br.x = int(math.max(v1.x, v2.x, v3.x))
 			b_br.y = int(math.max(v1.y, v2.y, v3.y))
+			c1, c2, c3 := clipped[ci + 0].color, clipped[ci + 1].color, clipped[ci + 2].color
 			max :: math.max
 			min :: math.min
-			for x in max(b_tl.x, 0) ..< min(b_br.x + 1, _w) {
-				for y in max(b_tl.y, 0) ..< min(b_br.y + 1, _h) {
+
+			for x in max(b_tl.x, 0) ..< min(b_br.x, _w) {
+				for y in max(b_tl.y, 0) ..< min(b_br.y, _h) {
 					p.x = f32(x)
 					p.y = f32(y)
-					if DO_FACE_CULLING != .NONE &&
-					   (!get_winding(v1, v2, v3) && DO_FACE_CULLING == .FRONT) {
-						continue
+					if !(v1.z + v1.w > 0) || !(-v1.z + v1.w > 0) {
+
 					}
 					l1, l2, l3 := get_baricentric_for(&p, v1, v2, v3)
-					if (!(0 <= l1 && l1 <= 1.0 && 0 <= l2 && l2 <= 1.0 && 0 <= l3 && l3 <= 1.0)) {
+					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
 						continue
 					}
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
-					if (depth > 1.0 || depth < 0.0) {
-						continue
-					}
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
@@ -152,6 +295,22 @@ draw_triangles :: proc() {
 					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth
+					// if x == max(b_tl.x, 0) ||
+					//    x == min(b_br.x, _w) - 1 ||
+					//    y == max(b_tl.y, 0) ||
+					//    y == min(b_br.y, _h) - 1 {
+					// 	sdl3.WriteSurfacePixelFloat(
+					// 		_bufs.surface,
+					// 		c.int(p.x),
+					// 		c.int(p.y),
+					// 		1.0,
+					// 		1.0,
+					// 		1.0,
+					// 		1,
+					// 	)
+					// 	depth_buf[depth_idx] = 0
+					// 	continue
+					// }
 					if depth_buf[depth_idx] < depth_16 {
 						continue
 					} else {
@@ -161,6 +320,7 @@ draw_triangles :: proc() {
 				}
 			}
 		}
+
 	}
 }
 
@@ -189,6 +349,8 @@ normalize :: proc(v: ^vec4) {
 }
 
 to_raster :: proc(v: ^vec4) {
-	v^.x = v.x * f32(_w)
-	v^.y = v.y * f32(_h)
+	floor :: math.floor
+	v^.x = floor(v.x * f32(_w))
+	v^.y = floor(v.y * f32(_h))
+	// v^.z += 1.0
 }

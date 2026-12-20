@@ -88,22 +88,11 @@ get_perspective_matrix :: proc(fov, aspect, near, far: f32) -> mat4 {
 	t := aspect * near / e
 	b := -t
 	p := mat4 {
-		2 * near / (r - l),
-		0,
-		(r + l) / (r - l),
-		0,
-		0,
-		2 * near / (t - b),
-		(t + b) / (t - b),
-		0,
-		0,
-		0,
-		-((far + near) / (far - near)),
-		-((2 * near * far) / (far - near)),
-		0,
-		0,
-		-1,
-		0,
+		2 * near / (r - l), 0, (r + l) / (r - l), 0,
+		0, 2 * near / (t - b), (t + b) / (t - b), 0,
+		0, 0, -((far + near) / (far - near)), -((2 * near * far) / (far - near)),
+		0, 0, -1, 0,
 	}
 	return p
 }
+

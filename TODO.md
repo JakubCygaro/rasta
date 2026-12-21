@@ -1,3 +1,4 @@
+- rendering by blitting into the screen surface
 - perspective correct attribute interpolation
-- fix stretching
 - alpha blending
+- lighting

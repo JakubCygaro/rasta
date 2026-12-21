@@ -10,6 +10,7 @@ import "vendor:sdl3"
 vec2 :: [2]f32
 vec3 :: [3]f32
 vec4 :: [4]f32
+vec4u8 :: [4]u8
 
 mat4 :: matrix[4, 4]f32
 mat3 :: matrix[3, 3]f32
@@ -64,7 +65,7 @@ bind_shader :: proc(s: Shader) {
 bind_bufs :: proc(b: ^Buffers) {
 	_bufs = b
 }
-set_dims :: proc(w, h: int) {
+set_viewport :: proc(w, h: int) {
 	_w, _h = w, h
 }
 set_near_far :: proc(n, f: f32) {
@@ -128,13 +129,13 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 	mask: u8 = (values[0] < 0.0 ? 1 : 0) | (values[1] < 0.0 ? 2 : 0) | (values[2] < 0.0 ? 4 : 0)
 	switch mask {
 	case 0b000:
-        //fmt.println("case 1", triangle)
+		//fmt.println("case 1", triangle)
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = triangle[1]; result_ptr += 1
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 3
 	case 0b001:
-        //fmt.println("case 2")
+		//fmt.println("case 2")
 		v01 := clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		v02 := clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result[result_ptr] = v01; result_ptr += 1
@@ -145,7 +146,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v02; result_ptr += 1
 		return 6
 	case 0b010:
-        //fmt.println("case 3")
+		//fmt.println("case 3")
 		v10 := clip_intersect_edge(triangle[1], triangle[0], values[1], values[0])
 		v12 := clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -156,7 +157,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 6
 	case 0b100:
-        //fmt.println("case 4")
+		//fmt.println("case 4")
 		v20 := clip_intersect_edge(triangle[2], triangle[0], values[2], values[0])
 		v21 := clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -167,7 +168,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v20; result_ptr += 1
 		return 6
 	case 0b110:
-        //fmt.println("case 5")
+		//fmt.println("case 5")
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(
 			triangle[1],
@@ -183,7 +184,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		); result_ptr += 1
 		return 3
 	case 0b101:
-        //fmt.println("case 6")
+		//fmt.println("case 6")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		result_ptr += 1
 		result[result_ptr] = triangle[1]
@@ -192,7 +193,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b011:
-        //fmt.println("case 7")
+		//fmt.println("case 7")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
@@ -201,16 +202,15 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b111:
-        //fmt.println("case 8")
+		//fmt.println("case 8")
 		return 0
 	}
 	return 0
 }
 @(private)
 clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
-    end := end
-	@(static)
-	clip_eqs := [?]vec4 {
+	end := end
+	@(static) clip_eqs := [?]vec4 {
 		//   Z + W > 0
 		{0, 0, 1, 1},
 		// - Z + W > 0
@@ -220,10 +220,10 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 	for eq in clip_eqs {
 		result_end := 0
 		for triangle := begin; triangle < end; triangle += 3 {
-			result_end += clip_triangle(verts[triangle:triangle+3], result[result_end:], eq)
+			result_end += clip_triangle(verts[triangle:triangle + 3], result[result_end:], eq)
 		}
 		copy(verts[begin:], result[:result_end])
-        end = result_end
+		end = result_end
 	}
 	return end
 }
@@ -254,17 +254,17 @@ draw_triangles :: proc() {
 			v1 := &clipped[ci + 0].vert
 			v2 := &clipped[ci + 1].vert
 			v3 := &clipped[ci + 2].vert
-            // perspective divide
+			// perspective divide
 			v1.xyz /= v1.w
 			v2.xyz /= v2.w
 			v3.xyz /= v3.w
 
-			normalize(v1)
-			normalize(v2)
-			normalize(v3)
-			to_raster(v1)
-			to_raster(v2)
-			to_raster(v3)
+			#force_inline normalize(v1)
+			#force_inline normalize(v2)
+			#force_inline normalize(v3)
+			#force_inline to_raster(v1)
+			#force_inline to_raster(v2)
+			#force_inline to_raster(v3)
 			// bounds: top-left & bottom-right
 			b_tl, b_br: [2]int
 			b_tl.x = int(math.min(v1.x, v2.x, v3.x))
@@ -279,15 +279,12 @@ draw_triangles :: proc() {
 				for y in max(b_tl.y, 0) ..< min(b_br.y, _h) {
 					p.x = f32(x)
 					p.y = f32(y)
-					l1, l2, l3 := get_baricentric_for(&p, v1, v2, v3)
+					l1, l2, l3 := #force_inline get_baricentric_for(&p, v1, v2, v3)
 					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
 						continue
 					}
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
 					depth = (depth + 1) / 2.0
-					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
-					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
-					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
 					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth
@@ -296,12 +293,29 @@ draw_triangles :: proc() {
 					} else {
 						depth_buf[depth_idx] = depth_16
 					}
-					sdl3.WriteSurfacePixelFloat(_bufs.surface, c.int(p.x), c.int(p.y), **color, 1)
+					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
+					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
+					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
+					pxl_color: u32
+					when ODIN_ENDIAN == .Little {
+						pxl_color = #force_inline f32color_to_u32abgr(compress_values(**color, 1))
+					} else {
+						pxl_color = #force_inline f32color_to_u32rgba(compress_values(**color, 1))
+					}
+					#force_inline set_pixel(_bufs.surface, int(p.x), int(p.y), pxl_color)
 				}
 			}
 		}
 
 	}
+}
+
+
+@(private)
+set_pixel :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {
+	pxls := transmute([^]u8)surf.pixels
+	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
+    pxl^ = color
 }
 
 get_winding :: proc(v0, v1, v2: ^vec4) -> (pos_z: bool) {

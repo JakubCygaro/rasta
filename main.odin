@@ -19,6 +19,9 @@ ShaderData :: struct {
 
 screen_width := 800
 screen_height := 600
+near_plane: f32 = 0.10
+far_plane: f32 = 100.0
+fov: f32 = 45
 sdl_win: ^sdl3.Window
 
 bufs := r.Buffers{}
@@ -28,7 +31,7 @@ camera := r.Camera{}
 camera_speed: f32 = 0.05
 
 init_buffers :: proc() {
-	bufs.surface = sdl3.GetWindowSurface(sdl_win)
+	bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
 	bufs.depth = make([]u16, screen_width * screen_height)
 }
 
@@ -83,8 +86,11 @@ main :: proc() {
 		fmt.printfln("%s", sdl3.GetError())
 		os.exit(1)
 	}
-	bufs.surface = sdl3.GetWindowSurface(sdl_win)
+	// bufs.surface = sdl3.GetWindowSurface(sdl_win)
+	win_surface := sdl3.GetWindowSurface(sdl_win)
+	// bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
 	defer sdl3.DestroySurface(bufs.surface)
+	defer sdl3.DestroySurface(win_surface)
 	defer sdl3.DestroyWindow(sdl_win)
 	sdl3.SetWindowPosition(sdl_win, sdl3.WINDOWPOS_CENTERED, sdl3.WINDOWPOS_CENTERED)
 	// _ = sdl3.SetWindowMouseGrab(sdl_win, true)
@@ -102,11 +108,16 @@ main :: proc() {
 	sh.data = &shd
 	r.bind_shader(sh)
 	r.bind_bufs(&bufs)
-	r.set_dims(screen_width, screen_height)
+	r.set_viewport(screen_width, screen_height)
 	r.set_near_far(0.1, 100.0)
 
 	shd.model = linalg.identity(r.mat4)
-	shd.proj = r.get_perspective_matrix(45, f32(screen_width) / f32(screen_height), 0.1, 100.0)
+	shd.proj = r.get_perspective_matrix(
+		fov,
+		f32(screen_height) / f32(screen_width),
+		near_plane,
+		far_plane,
+	)
 	r.DO_FACE_CULLING = .NONE
 	r.bind_mesh(cube[:])
 	rot: f32 = 0.0
@@ -117,16 +128,20 @@ main :: proc() {
 			case .QUIT:
 				break loop
 			case .WINDOW_RESIZED:
+				if sdl3.HasEvent(.WINDOW_RESIZED) {
+					continue
+				}
 				screen_width = int(ev.display.data1)
 				screen_height = int(ev.display.data2)
-				r.set_dims(screen_width, screen_height)
+				r.set_viewport(screen_width, screen_height)
 				delete(bufs.depth)
+                sdl3.DestroySurface(bufs.surface)
 				init_buffers()
 				shd.proj = r.get_perspective_matrix(
-					45,
-					f32(screen_width) / f32(screen_height),
-					0.1,
-					100.0,
+					fov,
+					f32(screen_height) / f32(screen_width),
+					near_plane,
+					far_plane,
 				)
 			case .KEY_DOWN:
 				if ev.key.key == sdl3.K_W {
@@ -165,16 +180,16 @@ main :: proc() {
 		shd.model = rotm * linalg.identity(r.mat4)
 		r.compute_camera(&camera)
 		shd.view = r.get_look_at_matrix(&camera)
-		//TODO: fix the cube stretch
 		r.draw_triangles()
 		shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
 		r.draw_triangles()
 
-
-		// rot += 0.02
+		rot += 0.02
+		sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
 		sdl3.UpdateWindowSurface(sdl_win)
 		time.sleep(time.Millisecond * 10)
-		// break loop
+        fmt.println("drawn")
+		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
 	}
 }
 cube := [?]r.Vert {

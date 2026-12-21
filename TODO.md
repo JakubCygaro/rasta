@@ -1,0 +1,3 @@
+- perspective correct attribute interpolation
+- fix stretching
+- alpha blending

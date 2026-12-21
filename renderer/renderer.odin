@@ -106,13 +106,6 @@ clip_zw :: proc(z, w: f32) -> bool {
 Clipped :: struct {
 	vert, color: vec4,
 }
-@(private)
-clip_eq := [?]vec4 {
-	//   Z + W > 0
-	{0, 0, 1, 1},
-	// - Z + W > 0
-	{0, 0, -1, 1},
-}
 
 @(private)
 clip_intersect_edge :: proc(t0, t1: Clipped, v0, v1: f32) -> Clipped {
@@ -135,11 +128,13 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 	mask: u8 = (values[0] < 0.0 ? 1 : 0) | (values[1] < 0.0 ? 2 : 0) | (values[2] < 0.0 ? 4 : 0)
 	switch mask {
 	case 0b000:
+        //fmt.println("case 1", triangle)
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = triangle[1]; result_ptr += 1
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 3
 	case 0b001:
+        //fmt.println("case 2")
 		v01 := clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		v02 := clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result[result_ptr] = v01; result_ptr += 1
@@ -150,6 +145,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v02; result_ptr += 1
 		return 6
 	case 0b010:
+        //fmt.println("case 3")
 		v10 := clip_intersect_edge(triangle[1], triangle[0], values[1], values[0])
 		v12 := clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -160,6 +156,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 6
 	case 0b100:
+        //fmt.println("case 4")
 		v20 := clip_intersect_edge(triangle[2], triangle[0], values[2], values[0])
 		v21 := clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -170,6 +167,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v20; result_ptr += 1
 		return 6
 	case 0b110:
+        //fmt.println("case 5")
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(
 			triangle[1],
@@ -185,6 +183,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		); result_ptr += 1
 		return 3
 	case 0b101:
+        //fmt.println("case 6")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		result_ptr += 1
 		result[result_ptr] = triangle[1]
@@ -193,6 +192,7 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b011:
+        //fmt.println("case 7")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
@@ -201,30 +201,31 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b111:
+        //fmt.println("case 8")
 		return 0
 	}
 	return 0
 }
-// @(private)
-// clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
-// 	result: [12]Clipped
-// 	for eq in clip_eq {
-// 		result_end := 0
-// 		for triangle := begin; triangle < end; triangle += 3 {
-// 			result_end += clip_triangle(verts[begin:end], result[result_end:], eq)
-// 		}
-// 		copy(verts[begin:], result[:result_end])
-// 	}
-// 	return len(verts)
-// }
 @(private)
-clip_triangles :: proc(t0, t1, t2: Clipped, out: []Clipped) -> int {
-	trig := [3]Clipped{t0, t1, t2}
-	result_end := 0
-	for eq in clip_eq {
-		result_end += clip_triangle(trig[:], out[result_end:], eq)
+clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
+    end := end
+	@(static)
+	clip_eqs := [?]vec4 {
+		//   Z + W > 0
+		{0, 0, 1, 1},
+		// - Z + W > 0
+		{0, 0, -1, 1},
 	}
-	return result_end
+	result: [12]Clipped
+	for eq in clip_eqs {
+		result_end := 0
+		for triangle := begin; triangle < end; triangle += 3 {
+			result_end += clip_triangle(verts[triangle:triangle+3], result[result_end:], eq)
+		}
+		copy(verts[begin:], result[:result_end])
+        end = result_end
+	}
+	return end
 }
 draw_triangles :: proc() {
 	p := vec4{}
@@ -242,24 +243,22 @@ draw_triangles :: proc() {
 				   DO_FACE_CULLING == .FRONT) {
 			continue
 		}
-		clipped[0].color = _mesh[i + 0].color
-		clipped[1].color = _mesh[i + 1].color
-		clipped[2].color = _mesh[i + 2].color
 		fs(d, &_mesh[i + 0], &clipped[0].color)
 		fs(d, &_mesh[i + 1], &clipped[1].color)
 		fs(d, &_mesh[i + 2], &clipped[2].color)
 
-		// clipped_end := clip_triangles(clipped[:], 0, 3)
-		clipped_end := clip_triangles(clipped[0], clipped[1], clipped[2], clipped[:])
+		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
+		// clipped_end := #force_inline clip_triangles(clipped[0], clipped[1], clipped[2], clipped[:])
 		for ci := 0; ci < clipped_end; ci += 3 {
 			// clip space
 			v1 := &clipped[ci + 0].vert
 			v2 := &clipped[ci + 1].vert
 			v3 := &clipped[ci + 2].vert
-			//
+            // perspective divide
 			v1.xyz /= v1.w
 			v2.xyz /= v2.w
 			v3.xyz /= v3.w
+
 			normalize(v1)
 			normalize(v2)
 			normalize(v3)
@@ -280,37 +279,18 @@ draw_triangles :: proc() {
 				for y in max(b_tl.y, 0) ..< min(b_br.y, _h) {
 					p.x = f32(x)
 					p.y = f32(y)
-					if !(v1.z + v1.w > 0) || !(-v1.z + v1.w > 0) {
-
-					}
 					l1, l2, l3 := get_baricentric_for(&p, v1, v2, v3)
 					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
 						continue
 					}
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
+					depth = (depth + 1) / 2.0
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
-
 					depth_16 := u16(depth * f32(u16(0xffff)))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth
-					// if x == max(b_tl.x, 0) ||
-					//    x == min(b_br.x, _w) - 1 ||
-					//    y == max(b_tl.y, 0) ||
-					//    y == min(b_br.y, _h) - 1 {
-					// 	sdl3.WriteSurfacePixelFloat(
-					// 		_bufs.surface,
-					// 		c.int(p.x),
-					// 		c.int(p.y),
-					// 		1.0,
-					// 		1.0,
-					// 		1.0,
-					// 		1,
-					// 	)
-					// 	depth_buf[depth_idx] = 0
-					// 	continue
-					// }
 					if depth_buf[depth_idx] < depth_16 {
 						continue
 					} else {

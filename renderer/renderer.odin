@@ -293,7 +293,7 @@ draw_triangles :: proc() {
 					}
 					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
 					depth = (depth + 1) / 2.0
-					depth_16 := u16(depth * f32(u16(0xffff)))
+					depth_16 := u16(depth * f32(u16(0xffff)-1))
 					depth_idx := y * _w + x
 					depth_buf := _bufs.depth
 					if depth_buf[depth_idx] < depth_16 {
@@ -301,13 +301,13 @@ draw_triangles :: proc() {
 					} else {
 						depth_buf[depth_idx] = depth_16
 					}
-                    l1 /= v1.w
-                    l2 /= v2.w
-                    l3 /= v3.w
-                    lsum := l1 + l2 + l3
-                    l1 /= lsum
-                    l2 /= lsum
-                    l3 /= lsum
+					l1 /= v1.w
+					l2 /= v2.w
+					l3 /= v3.w
+					lsum := l1 + l2 + l3
+					l1 /= lsum
+					l2 /= lsum
+					l3 /= lsum
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z

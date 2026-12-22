@@ -301,6 +301,13 @@ draw_triangles :: proc() {
 					} else {
 						depth_buf[depth_idx] = depth_16
 					}
+                    l1 /= v1.w
+                    l2 /= v2.w
+                    l3 /= v3.w
+                    lsum := l1 + l2 + l3
+                    l1 /= lsum
+                    l2 /= lsum
+                    l3 /= lsum
 					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
 					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
 					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
@@ -318,6 +325,19 @@ draw_triangles :: proc() {
 	}
 }
 
+@(private)
+get_pixel :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
+	pxls := transmute([^]u8)surf.pixels
+	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
+	return pxl^
+}
+
+@(private)
+get_pixel_ptr :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u32 {
+	pxls := transmute([^]u8)surf.pixels
+	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
+	return pxl
+}
 
 @(private)
 set_pixel :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {

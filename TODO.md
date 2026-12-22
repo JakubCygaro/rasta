@@ -1,3 +1,2 @@
-- perspective correct attribute interpolation
 - alpha blending
 - lighting

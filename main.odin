@@ -46,9 +46,7 @@ colors := [?]r.vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 c_ptr := 0
 basic_frag :: proc(d: rawptr, vin: ^r.Vert, cout: ^r.vec4) {
 	d := transmute(^ShaderData)d
-	if d.idx % 3 == 0 {
-		c_ptr = (c_ptr + 1) % len(colors)
-	}
+	c_ptr = (c_ptr + 1) % len(colors)
 	d.idx += 1
 	cout^ = compress_values(**colors[c_ptr], 1.0)
 }
@@ -122,8 +120,6 @@ main :: proc() {
 		near_plane,
 		far_plane,
 	)
-	r.DO_FACE_CULLING = .BACK
-	r.bind_mesh(cube[:])
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -177,12 +173,21 @@ main :: proc() {
 		}
 		r.clear_color(0, 0, 0)
 		r.clear_depth()
+		r.bind_mesh(cube[:])
+		shd.view = r.get_look_at_matrix(&camera)
 		rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
 		shd.model = rotm * linalg.identity(r.mat4)
 		r.compute_camera(&camera)
-		shd.view = r.get_look_at_matrix(&camera)
+		r.DO_FACE_CULLING = .BACK
 		r.draw_triangles()
 		shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
+		r.draw_triangles()
+		r.bind_mesh(triangle[:])
+		r.DO_FACE_CULLING = .NONE
+		shd.model =
+			r.get_rotation_matrix({1.0, 0, 0}, rot) *
+			r.get_translation_matrix(-5, 0, 0) *
+			linalg.identity(r.mat4)
 		r.draw_triangles()
 
 		rot += 0.02

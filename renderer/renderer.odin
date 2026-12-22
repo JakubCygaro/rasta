@@ -26,6 +26,10 @@ Vert :: struct {
 	color: vec4,
 }
 
+vert :: proc(v: vec3 = {}, n: vec3 = {}, c: vec4 = {}) -> Vert {
+	return Vert{vert = v, norm = n, color = c}
+}
+
 FaceCull :: enum {
 	FRONT,
 	BACK,
@@ -72,7 +76,7 @@ set_near_far :: proc(n, f: f32) {
 	_near, _far = n, f
 }
 
-DO_FACE_CULLING: FaceCull = .FRONT
+DO_FACE_CULLING: FaceCull = .BACK
 
 clear_color :: proc {
 	clear_color_f3,
@@ -238,10 +242,14 @@ draw_triangles :: proc() {
 		clipped[0].vert = vs(d, &_mesh[i + 0])
 		clipped[1].vert = vs(d, &_mesh[i + 1])
 		clipped[2].vert = vs(d, &_mesh[i + 2])
-		if DO_FACE_CULLING != .NONE &&
-		   (!get_winding(&clipped[0].vert, &clipped[1].vert, &clipped[1].vert) &&
-				   DO_FACE_CULLING == .FRONT) {
-			continue
+		winding := #force_inline get_winding(&clipped[0].vert, &clipped[1].vert, &clipped[2].vert)
+		switch DO_FACE_CULLING {
+		case .NONE:
+			break
+		case .BACK:
+			winding or_continue
+		case .FRONT:
+			(!winding) or_continue
 		}
 		fs(d, &_mesh[i + 0], &clipped[0].color)
 		fs(d, &_mesh[i + 1], &clipped[1].color)
@@ -315,7 +323,7 @@ draw_triangles :: proc() {
 set_pixel :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {
 	pxls := transmute([^]u8)surf.pixels
 	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
-    pxl^ = color
+	pxl^ = color
 }
 
 get_winding :: proc(v0, v1, v2: ^vec4) -> (pos_z: bool) {

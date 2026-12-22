@@ -16,13 +16,13 @@ ShaderData :: struct {
 	proj:  r.mat4,
 	idx:   int,
 }
-
 screen_width := 800
 screen_height := 600
 near_plane: f32 = 0.10
 far_plane: f32 = 100.0
 fov: f32 = 45
 sdl_win: ^sdl3.Window
+win_surface: ^sdl3.Surface
 
 bufs := r.Buffers{}
 sh := r.Shader{}
@@ -32,6 +32,7 @@ camera_speed: f32 = 0.05
 
 init_buffers :: proc() {
 	bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
+	win_surface = sdl3.GetWindowSurface(sdl_win)
 	bufs.depth = make([]u16, screen_width * screen_height)
 }
 
@@ -53,6 +54,12 @@ basic_frag :: proc(d: rawptr, vin: ^r.Vert, cout: ^r.vec4) {
 }
 
 camera_rotate :: proc(yaw, pitch: f32) {
+	@(static) first_move := true
+	if first_move {
+		first_move = false
+		// sdl3.WarpMouseInWindow(sdl_win, f32(screen_width) / 2.0, f32(screen_height) / 2)
+		return
+	}
 	camera.yaw += math.to_radians(yaw)
 	camera.pitch -= math.to_radians(pitch)
 	if camera.pitch < math.to_radians(f32(-89)) {
@@ -69,7 +76,7 @@ camera_rotate :: proc(yaw, pitch: f32) {
 }
 
 main :: proc() {
-	init_buffers()
+	cube = get_cube_mesh()
 	defer delete(bufs.depth)
 
 	if !sdl3.Init({.VIDEO}) {
@@ -86,9 +93,7 @@ main :: proc() {
 		fmt.printfln("%s", sdl3.GetError())
 		os.exit(1)
 	}
-	// bufs.surface = sdl3.GetWindowSurface(sdl_win)
-	win_surface := sdl3.GetWindowSurface(sdl_win)
-	// bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
+	init_buffers()
 	defer sdl3.DestroySurface(bufs.surface)
 	defer sdl3.DestroySurface(win_surface)
 	defer sdl3.DestroyWindow(sdl_win)
@@ -98,7 +103,6 @@ main :: proc() {
 	sdl3.SetWindowMouseGrab(sdl_win, true)
 	_ = sdl3.SetWindowRelativeMouseMode(sdl_win, true)
 
-	//TODO: camera movement
 	camera.pos = {0, 0, 4}
 	camera.pitch = 0
 	camera.front = {0, 0, -1}
@@ -118,7 +122,7 @@ main :: proc() {
 		near_plane,
 		far_plane,
 	)
-	r.DO_FACE_CULLING = .NONE
+	r.DO_FACE_CULLING = .BACK
 	r.bind_mesh(cube[:])
 	rot: f32 = 0.0
 	loop: for {
@@ -128,14 +132,11 @@ main :: proc() {
 			case .QUIT:
 				break loop
 			case .WINDOW_RESIZED:
-				if sdl3.HasEvent(.WINDOW_RESIZED) {
-					continue
-				}
 				screen_width = int(ev.display.data1)
 				screen_height = int(ev.display.data2)
 				r.set_viewport(screen_width, screen_height)
 				delete(bufs.depth)
-                sdl3.DestroySurface(bufs.surface)
+				sdl3.DestroySurface(bufs.surface)
 				init_buffers()
 				shd.proj = r.get_perspective_matrix(
 					fov,
@@ -187,48 +188,56 @@ main :: proc() {
 		rot += 0.02
 		sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
 		sdl3.UpdateWindowSurface(sdl_win)
-		time.sleep(time.Millisecond * 10)
-        fmt.println("drawn")
+		time.sleep(time.Millisecond * 5)
 		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
 	}
 }
-cube := [?]r.Vert {
-	{{-0.5, -0.5, -0.5}, {}, {1, 1, 1, 1}},
-	{{0.5, -0.5, -0.5}, {}, {1, 0, 0, 1}},
-	{{0.5, 0.5, -0.5}, {}, {0, 1, 0, 1}},
-	{{0.5, 0.5, -0.5}, {}, {1, 1, 1, 1}},
-	{{-0.5, 0.5, -0.5}, {}, {0, 0.2, 1, 1}},
-	{{-0.5, -0.5, -0.5}, {}, {0.2, 0.0, 0.1, 1}},
-	{{-0.5, -0.5, 0.5}, {}, {.2, .3, .4, 1}},
-	{{0.5, -0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, 0.5}, {}, {}},
-	{{-0.5, -0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, -0.5}, {}, {}},
-	{{-0.5, -0.5, -0.5}, {}, {}},
-	{{-0.5, -0.5, -0.5}, {}, {}},
-	{{-0.5, -0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, -0.5}, {}, {}},
-	{{0.5, -0.5, -0.5}, {}, {}},
-	{{0.5, -0.5, -0.5}, {}, {}},
-	{{0.5, -0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, 0.5}, {}, {1, 1, 1, 1}},
-	{{-0.5, -0.5, -0.5}, {}, {1, 0, 0, 1}},
-	{{0.5, -0.5, -0.5}, {}, {}},
-	{{0.5, -0.5, 0.5}, {}, {}},
-	{{0.5, -0.5, 0.5}, {}, {}},
-	{{-0.5, -0.5, 0.5}, {}, {}},
-	{{-0.5, -0.5, -0.5}, {}, {}},
-	{{-0.5, 0.5, -0.5}, {}, {1, 0, 1, 1}},
-	{{0.5, 0.5, -0.5}, {}, {0, 0, 1, 1}},
-	{{0.5, 0.5, 0.5}, {}, {}},
-	{{0.5, 0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, 0.5}, {}, {}},
-	{{-0.5, 0.5, -0.5}, {}, {}},
+cube: [36]r.Vert
+get_cube_mesh :: proc() -> [36]r.Vert {
+	cube := [?]r.Vert {
+		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({0.5, -0.5, -0.5}),
+		r.vert({0.5, 0.5, -0.5}),
+		r.vert({0.5, 0.5, -0.5}),
+		r.vert({-0.5, 0.5, -0.5}),
+		r.vert({-0.5, -0.5, -0.5}),
+		// Front ace
+		r.vert({-0.5, -0.5, 0.5}),
+		r.vert({0.5, 0.5, 0.5}),
+		r.vert({0.5, -0.5, 0.5}),
+		r.vert({0.5, 0.5, 0.5}),
+		r.vert({-0.5, -0.5, 0.5}),
+		r.vert({-0.5, 0.5, 0.5}),
+		// Let ace
+		r.vert({-0.5, 0.5, 0.5}),
+		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({-0.5, 0.5, -0.5}),
+		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({-0.5, 0.5, 0.5}),
+		r.vert({-0.5, -0.5, 0.5}),
+		// Right ace
+		r.vert({0.5, 0.5, 0.5}),
+		r.vert({0.5, 0.5, -0.5}),
+		r.vert({0.5, -0.5, -0.5}),
+		r.vert({0.5, -0.5, -0.5}),
+		r.vert({0.5, -0.5, 0.5}),
+		r.vert({0.5, 0.5, 0.5}),
+		// Bottom ace
+		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({0.5, -0.5, 0.5}),
+		r.vert({0.5, -0.5, -0.5}),
+		r.vert({0.5, -0.5, 0.5}),
+		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({-0.5, -0.5, 0.5}),
+		// Top ace
+		r.vert({-0.5, 0.5, -0.5}),
+		r.vert({0.5, 0.5, -0.5}),
+		r.vert({0.5, 0.5, 0.5}),
+		r.vert({0.5, 0.5, 0.5}),
+		r.vert({-0.5, 0.5, 0.5}),
+		r.vert({-0.5, 0.5, -0.5}),
+	}
+	return cube
 }
 triangle := []r.Vert {
 	{{-0.5, 0.0, 0.0}, {}, {1.0, 0.0, 0.0, 1}},

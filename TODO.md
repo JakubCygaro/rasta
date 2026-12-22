@@ -1,4 +1,3 @@
-- rendering by blitting into the screen surface
 - perspective correct attribute interpolation
 - alpha blending
 - lighting

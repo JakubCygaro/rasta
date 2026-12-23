@@ -23,6 +23,8 @@ far_plane: f32 = 100.0
 fov: f32 = 45
 sdl_win: ^sdl3.Window
 win_surface: ^sdl3.Surface
+mouse_pos: r.vec2
+mouse_left_down: bool
 
 bufs := r.Buffers{}
 sh := r.Shader{}
@@ -44,12 +46,14 @@ basic_vert :: proc(d: rawptr, vin: ^r.Vert) -> r.vec4 {
 }
 colors := [?]r.vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 c_ptr := 0
-basic_frag :: proc(d: rawptr, vin: ^r.Vert, cout: ^r.vec4) {
+basic_frag :: proc(d: rawptr, vin: ^r.Clipped) -> r.vec4 {
 	d := transmute(^ShaderData)d
 	c_ptr = (c_ptr + 1) % len(colors)
 	d.idx += 1
-	cout^ = compress_values(**colors[c_ptr], 1.0)
+	// return compress_values(vin.color, 1.0)
+	return compress_values(0.2, 0.5, 0.1, 1.0)
 }
+
 
 camera_rotate :: proc(yaw, pitch: f32) {
 	@(static) first_move := true
@@ -113,6 +117,16 @@ main :: proc() {
 	r.set_viewport(screen_width, screen_height)
 	r.set_near_far(0.1, 100.0)
 
+	r.clear_color(0, 0, 0)
+	// sh.vs = paint_vert
+	// sh.fs = paint_frag
+	// sh.data = &shd
+	// r.bind_bufs(&bufs)
+	// r.bind_shader(sh)
+	// r.bind_mesh(paint_mesh[:])
+	// r.DEPTH_TEST = .NO_DEPTH_TEST
+	// r.DO_FACE_CULLING = .NONE
+
 	shd.model = linalg.identity(r.mat4)
 	shd.proj = r.get_perspective_matrix(
 		fov,
@@ -169,7 +183,16 @@ main :: proc() {
 			case .MOUSE_MOTION:
 				camera_rotate(ev.motion.xrel, ev.motion.yrel)
 				r.compute_camera(&camera)
+			case .MOUSE_BUTTON_DOWN:
+				mouse_left_down = ev.button.button == sdl3.BUTTON_LEFT
+			case .MOUSE_BUTTON_UP:
+				mouse_left_down = !(ev.button.button == sdl3.BUTTON_LEFT)
 			}
+		}
+		mouse: {
+			mb := sdl3.GetMouseState(&mouse_pos.x, &mouse_pos.y)
+			mouse_pos.x = (mouse_pos.x / f32(screen_width) * 2) - 1
+			mouse_pos.y = ((f32(screen_height) - mouse_pos.y) / f32(screen_height) * 2) - 1
 		}
 		r.clear_color(0, 0, 0)
 		r.clear_depth()
@@ -191,9 +214,10 @@ main :: proc() {
 		r.draw_triangles()
 
 		rot += 0.02
+		// r.draw_triangles()
 		sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
 		sdl3.UpdateWindowSurface(sdl_win)
-		time.sleep(time.Millisecond * 5)
+		// time.sleep(time.Millisecond * 5)
 		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
 	}
 }

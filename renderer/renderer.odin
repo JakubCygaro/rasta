@@ -35,6 +35,10 @@ FaceCull :: enum {
 	BACK,
 	NONE,
 }
+DepthTest :: enum {
+	DO_DEPTH_TEST,
+	NO_DEPTH_TEST,
+}
 
 Shader :: struct {
 	vs:   vert_proc,
@@ -42,7 +46,7 @@ Shader :: struct {
 	data: rawptr,
 }
 vert_proc :: proc(data: rawptr, vin: ^Vert) -> vec4
-frag_proc :: proc(data: rawptr, vin: ^Vert, cout: ^vec4)
+frag_proc :: proc(data: rawptr, vin: ^Clipped) -> vec4
 
 Buffers :: struct {
 	surface: ^sdl3.Surface,
@@ -77,6 +81,7 @@ set_near_far :: proc(n, f: f32) {
 }
 
 DO_FACE_CULLING: FaceCull = .BACK
+DEPTH_TEST: DepthTest = .DO_DEPTH_TEST
 
 clear_color :: proc {
 	clear_color_f3,
@@ -107,9 +112,9 @@ clear_depth_u16 :: proc(d: u16) {
 clip_zw :: proc(z, w: f32) -> bool {
 	return -w < z && z < w
 }
-@(private)
 Clipped :: struct {
 	vert, color: vec4,
+	norm:        vec3,
 }
 
 @(private)
@@ -119,6 +124,7 @@ clip_intersect_edge :: proc(t0, t1: Clipped, v0, v1: f32) -> Clipped {
 	v: Clipped
 	v.vert = (1 - t) * t0.vert + t * t1.vert
 	v.color = (1 - t) * t0.color + t * t1.color
+	v.norm = (1 - t) * t0.norm + t * t1.norm
 	return v
 }
 
@@ -233,89 +239,87 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 }
 draw_triangles :: proc() {
 	p := vec4{}
-	color := vec3{}
+	color := vec4{}
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
-	for i := 0; i < len(_mesh); i += 3 {
+	mesh: for i := 0; i < len(_mesh); i += 3 {
 		clipped: [12]Clipped
 		clipped[0].vert = vs(d, &_mesh[i + 0])
 		clipped[1].vert = vs(d, &_mesh[i + 1])
 		clipped[2].vert = vs(d, &_mesh[i + 2])
-		winding := #force_inline get_winding(&clipped[0].vert, &clipped[1].vert, &clipped[2].vert)
-		switch DO_FACE_CULLING {
-		case .NONE:
-			break
-		case .BACK:
-			winding or_continue
-		case .FRONT:
-			(!winding) or_continue
-		}
-		fs(d, &_mesh[i + 0], &clipped[0].color)
-		fs(d, &_mesh[i + 1], &clipped[1].color)
-		fs(d, &_mesh[i + 2], &clipped[2].color)
-
+        if DO_FACE_CULLING != .NONE {
+            m := [3]vec4{}
+            m[0] = clipped[0].vert.xyzw / clipped[0].vert.w
+            m[1] = clipped[1].vert.xyzw / clipped[1].vert.w
+            m[2] = clipped[2].vert.xyzw / clipped[2].vert.w
+            winding := #force_inline get_winding(m.x, m.y, m.z)
+            #partial switch DO_FACE_CULLING {
+            case .BACK:
+                winding or_continue mesh
+            case .FRONT:
+                (!winding) or_continue mesh
+            }
+        }
 		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
-		// clipped_end := #force_inline clip_triangles(clipped[0], clipped[1], clipped[2], clipped[:])
-		for ci := 0; ci < clipped_end; ci += 3 {
+		clip: for ci := 0; ci < clipped_end; ci += 3 {
 			// clip space
-			v1 := &clipped[ci + 0].vert
-			v2 := &clipped[ci + 1].vert
-			v3 := &clipped[ci + 2].vert
+			cl1 := &clipped[ci + 0]
+			cl2 := &clipped[ci + 1]
+			cl3 := &clipped[ci + 2]
+			v1 := &cl1.vert
+			v2 := &cl2.vert
+			v3 := &cl3.vert
 			// perspective divide
 			v1.xyz /= v1.w
 			v2.xyz /= v2.w
 			v3.xyz /= v3.w
-
-			#force_inline normalize(v1)
-			#force_inline normalize(v2)
-			#force_inline normalize(v3)
-			#force_inline to_raster(v1)
-			#force_inline to_raster(v2)
-			#force_inline to_raster(v3)
+			r1 := #force_inline normalize(v1^)
+			r2 := #force_inline normalize(v2^)
+			r3 := #force_inline normalize(v3^)
+			r1 = #force_inline to_raster(r1)
+			r2 = #force_inline to_raster(r2)
+			r3 = #force_inline to_raster(r3)
 			// bounds: top-left & bottom-right
-			b_tl, b_br: [2]int
-			b_tl.x = int(math.min(v1.x, v2.x, v3.x))
-			b_tl.y = int(math.min(v1.y, v2.y, v3.y))
-			b_br.x = int(math.max(v1.x, v2.x, v3.x))
-			b_br.y = int(math.max(v1.y, v2.y, v3.y))
-			c1, c2, c3 := clipped[ci + 0].color, clipped[ci + 1].color, clipped[ci + 2].color
 			max :: math.max
 			min :: math.min
+			b_tl, b_br: [2]int
+			b_tl.x = int(min(r1.x, r2.x, r3.x))
+			b_tl.y = int(min(r1.y, r2.y, r3.y))
+			b_br.x = int(max(r1.x, r2.x, r3.x))
+			b_br.y = int(max(r1.y, r2.y, r3.y))
 
 			for x in max(b_tl.x, 0) ..< min(b_br.x, _w) {
 				for y in max(b_tl.y, 0) ..< min(b_br.y, _h) {
 					p.x = f32(x)
 					p.y = f32(y)
-					l1, l2, l3 := #force_inline get_baricentric_for(&p, v1, v2, v3)
+					l1, l2, l3 := #force_inline get_baricentric_for(&p, &r1, &r2, &r3)
 					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
 						continue
 					}
-					depth := l1 * v1.z + l2 * v2.z + l3 * v3.z
-					depth = (depth + 1) / 2.0
-					depth_16 := u16(depth * f32(u16(0xffff)-1))
-					depth_idx := y * _w + x
-					depth_buf := _bufs.depth
-					if depth_buf[depth_idx] < depth_16 {
-						continue
-					} else {
-						depth_buf[depth_idx] = depth_16
+					if DEPTH_TEST == .DO_DEPTH_TEST {
+						depth := l1 * r1.z + l2 * r2.z + l3 * r3.z
+						depth = (depth + 1) / 2.0
+						depth_16 := u16(depth * f32(u16(0xffff) - 1))
+						depth_idx := y * _w + x
+						depth_buf := _bufs.depth
+						if depth_buf[depth_idx] < depth_16 {
+							continue
+						} else {
+							depth_buf[depth_idx] = depth_16
+						}
 					}
-					l1 /= v1.w
-					l2 /= v2.w
-					l3 /= v3.w
+					l1 /= r1.w; l2 /= r2.w; l3 /= r3.w
 					lsum := l1 + l2 + l3
-					l1 /= lsum
-					l2 /= lsum
-					l3 /= lsum
-					color.x = l1 * c1.x + l2 * c2.x + l3 * c3.x
-					color.y = l1 * c1.y + l2 * c2.y + l3 * c3.y
-					color.z = l1 * c1.z + l2 * c2.z + l3 * c3.z
+					l1 /= lsum; l2 /= lsum; l3 /= lsum
+					cli := #force_inline interpolate_attribs(cl1, cl2, cl3, l1, l2, l3)
+					color := fs(d, &cli)
+					// color.a = 1.0
 					pxl_color: u32
 					when ODIN_ENDIAN == .Little {
-						pxl_color = #force_inline f32color_to_u32abgr(compress_values(**color, 1))
+						pxl_color = #force_inline f32color_to_u32abgr(color)
 					} else {
-						pxl_color = #force_inline f32color_to_u32rgba(compress_values(**color, 1))
+						pxl_color = #force_inline f32color_to_u32rgba(color)
 					}
 					#force_inline set_pixel(_bufs.surface, int(p.x), int(p.y), pxl_color)
 				}
@@ -326,6 +330,27 @@ draw_triangles :: proc() {
 }
 
 @(private)
+interpolate_attribs :: proc(c1, c2, c3: ^Clipped, l1, l2, l3: f32) -> Clipped {
+	vert: vec4
+	vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
+	vert.y = l1 * c1.vert.y + l2 * c2.vert.y + l3 * c3.vert.y
+	vert.z = l1 * c1.vert.z + l2 * c2.vert.z + l3 * c3.vert.z
+	vert.w = l1 * c1.vert.w + l2 * c2.vert.w + l3 * c3.vert.w
+
+	color: vec4
+	color.x = l1 * c1.color.x + l2 * c2.color.x + l3 * c3.color.x
+	color.y = l1 * c1.color.y + l2 * c2.color.y + l3 * c3.color.y
+	color.z = l1 * c1.color.z + l2 * c2.color.z + l3 * c3.color.z
+	color.a = l1 * c1.color.a + l2 * c2.color.a + l3 * c3.color.a
+
+	norm: vec3
+	norm.x = l1 * c1.norm.x + l2 * c2.norm.x + l3 * c3.norm.x
+	norm.y = l1 * c1.norm.y + l2 * c2.norm.y + l3 * c3.norm.y
+	norm.z = l1 * c1.norm.z + l2 * c2.norm.z + l3 * c3.norm.z
+
+	return Clipped{vert = vert, color = color, norm = norm}
+}
+
 get_pixel :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
 	pxls := transmute([^]u8)surf.pixels
 	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
@@ -346,7 +371,7 @@ set_pixel :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {
 	pxl^ = color
 }
 
-get_winding :: proc(v0, v1, v2: ^vec4) -> (pos_z: bool) {
+get_winding :: proc(v0, v1, v2: vec4) -> (pos_z: bool) {
 	a := vec3{v2.x - v0.x, v2.y - v0.y, v2.z - v0.z}
 	b := vec3{v1.x - v0.x, v1.y - v0.y, v1.z - v0.z}
 	cross := a.x * b.y - a.y * b.x
@@ -365,14 +390,11 @@ get_baricentric_for :: proc(p, v1, v2, v3: ^vec4) -> (l1, l2, l3: f32) {
 }
 
 // this normalizes NDC, x, y into [0, 1], z unchanged
-normalize :: proc(v: ^vec4) {
-	v^.x = (v.x + 1) / 2
-	v^.y = (1 - v.y) / 2
+normalize :: proc(v: vec4) -> vec4 {
+	return vec4{0 = (v.x + 1) / 2, 1 = (1 - v.y) / 2, 2 = v.z, 3 = v.w}
 }
 
-to_raster :: proc(v: ^vec4) {
+to_raster :: proc(v: vec4) -> vec4 {
 	floor :: math.floor
-	v^.x = floor(v.x * f32(_w))
-	v^.y = floor(v.y * f32(_h))
-	// v^.z += 1.0
+	return vec4{0 = floor(v.x * f32(_w)), 1 = floor(v.y * f32(_h)), 2 = v.z, 3 = v.w}
 }

@@ -50,8 +50,7 @@ basic_frag :: proc(d: rawptr, vin: ^r.Clipped) -> r.vec4 {
 	d := transmute(^ShaderData)d
 	c_ptr = (c_ptr + 1) % len(colors)
 	d.idx += 1
-	// return compress_values(vin.color, 1.0)
-	return compress_values(0.2, 0.5, 0.1, 1.0)
+	return compress_values(**vin.color.rgb, 1.0)
 }
 
 
@@ -59,7 +58,6 @@ camera_rotate :: proc(yaw, pitch: f32) {
 	@(static) first_move := true
 	if first_move {
 		first_move = false
-		// sdl3.WarpMouseInWindow(sdl_win, f32(screen_width) / 2.0, f32(screen_height) / 2)
 		return
 	}
 	camera.yaw += math.to_radians(yaw)
@@ -74,7 +72,6 @@ camera_rotate :: proc(yaw, pitch: f32) {
 	camera.front.z = math.sin(camera.yaw) * math.cos(camera.pitch)
 	camera.front.y = math.sin(camera.pitch)
 	camera.pos_z_dir = -linalg.normalize(camera.front)
-	// fmt.println(camera)
 }
 
 main :: proc() {
@@ -224,47 +221,47 @@ main :: proc() {
 cube: [36]r.Vert
 get_cube_mesh :: proc() -> [36]r.Vert {
 	cube := [?]r.Vert {
-		r.vert({-0.5, -0.5, -0.5}),
-		r.vert({0.5, -0.5, -0.5}),
-		r.vert({0.5, 0.5, -0.5}),
-		r.vert({0.5, 0.5, -0.5}),
-		r.vert({-0.5, 0.5, -0.5}),
-		r.vert({-0.5, -0.5, -0.5}),
+		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, -0.5, -0.5}, c = { 0, 1, 0, 1 }),
+		r.vert({0.5, 0.5, -0.5}, c = { 0, 0, 1, 1 }),
+		r.vert({0.5, 0.5, -0.5}, c = { 1, 0, 0, 1 }),
+		r.vert({-0.5, 0.5, -0.5}, c = { 0, 1, 0, 1 }),
+		r.vert({-0.5, -0.5, -0.5}, c = { 0, 0, 1, 1 }),
 		// Front ace
-		r.vert({-0.5, -0.5, 0.5}),
-		r.vert({0.5, 0.5, 0.5}),
-		r.vert({0.5, -0.5, 0.5}),
-		r.vert({0.5, 0.5, 0.5}),
-		r.vert({-0.5, -0.5, 0.5}),
-		r.vert({-0.5, 0.5, 0.5}),
+		r.vert({-0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({-0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({-0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
 		// Let ace
-		r.vert({-0.5, 0.5, 0.5}),
-		r.vert({-0.5, -0.5, -0.5}),
-		r.vert({-0.5, 0.5, -0.5}),
-		r.vert({-0.5, -0.5, -0.5}),
-		r.vert({-0.5, 0.5, 0.5}),
-		r.vert({-0.5, -0.5, 0.5}),
+		r.vert({-0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
+		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
+		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
 		// Right ace
-		r.vert({0.5, 0.5, 0.5}),
-		r.vert({0.5, 0.5, -0.5}),
-		r.vert({0.5, -0.5, -0.5}),
-		r.vert({0.5, -0.5, -0.5}),
-		r.vert({0.5, -0.5, 0.5}),
-		r.vert({0.5, 0.5, 0.5}),
+		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
+		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
+		r.vert({0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
 		// Bottom ace
-		r.vert({-0.5, -0.5, -0.5}),
-		r.vert({0.5, -0.5, 0.5}),
-		r.vert({0.5, -0.5, -0.5}),
-		r.vert({0.5, -0.5, 0.5}),
-		r.vert({-0.5, -0.5, -0.5}),
-		r.vert({-0.5, -0.5, 0.5}),
+		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
+		r.vert({0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
+		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
 		// Top ace
-		r.vert({-0.5, 0.5, -0.5}),
-		r.vert({0.5, 0.5, -0.5}),
-		r.vert({0.5, 0.5, 0.5}),
-		r.vert({0.5, 0.5, 0.5}),
-		r.vert({-0.5, 0.5, 0.5}),
-		r.vert({-0.5, 0.5, -0.5}),
+		r.vert({-0.5, 0.5, -0.5}, c = {1, 0, 0, 1}),
+		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
+		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
 	}
 	return cube
 }

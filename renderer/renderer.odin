@@ -139,13 +139,11 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 	mask: u8 = (values[0] < 0.0 ? 1 : 0) | (values[1] < 0.0 ? 2 : 0) | (values[2] < 0.0 ? 4 : 0)
 	switch mask {
 	case 0b000:
-		//fmt.println("case 1", triangle)
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = triangle[1]; result_ptr += 1
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 3
 	case 0b001:
-		//fmt.println("case 2")
 		v01 := clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		v02 := clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result[result_ptr] = v01; result_ptr += 1
@@ -156,7 +154,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v02; result_ptr += 1
 		return 6
 	case 0b010:
-		//fmt.println("case 3")
 		v10 := clip_intersect_edge(triangle[1], triangle[0], values[1], values[0])
 		v12 := clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -167,7 +164,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 6
 	case 0b100:
-		//fmt.println("case 4")
 		v20 := clip_intersect_edge(triangle[2], triangle[0], values[2], values[0])
 		v21 := clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
 		result[result_ptr] = triangle[0]; result_ptr += 1
@@ -178,7 +174,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v20; result_ptr += 1
 		return 6
 	case 0b110:
-		//fmt.println("case 5")
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(
 			triangle[1],
@@ -194,7 +189,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		); result_ptr += 1
 		return 3
 	case 0b101:
-		//fmt.println("case 6")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
 		result_ptr += 1
 		result[result_ptr] = triangle[1]
@@ -203,7 +197,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b011:
-		//fmt.println("case 7")
 		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
 		result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
@@ -212,7 +205,6 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result_ptr += 1
 		return 3
 	case 0b111:
-		//fmt.println("case 8")
 		return 0
 	}
 	return 0
@@ -237,6 +229,10 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 	}
 	return end
 }
+@(private)
+vert_to_clipped :: proc(v: Vert) -> Clipped {
+	return Clipped{vert = compress_values(**v.vert, 1.0), norm = v.norm, color = v.color}
+}
 draw_triangles :: proc() {
 	p := vec4{}
 	color := vec4{}
@@ -245,22 +241,12 @@ draw_triangles :: proc() {
 	defer free_all(context.temp_allocator)
 	mesh: for i := 0; i < len(_mesh); i += 3 {
 		clipped: [12]Clipped
+		clipped[0] = #force_inline vert_to_clipped(_mesh[i + 0])
+		clipped[1] = #force_inline vert_to_clipped(_mesh[i + 1])
+		clipped[2] = #force_inline vert_to_clipped(_mesh[i + 2])
 		clipped[0].vert = vs(d, &_mesh[i + 0])
 		clipped[1].vert = vs(d, &_mesh[i + 1])
 		clipped[2].vert = vs(d, &_mesh[i + 2])
-        if DO_FACE_CULLING != .NONE {
-            m := [3]vec4{}
-            m[0] = clipped[0].vert.xyzw / clipped[0].vert.w
-            m[1] = clipped[1].vert.xyzw / clipped[1].vert.w
-            m[2] = clipped[2].vert.xyzw / clipped[2].vert.w
-            winding := #force_inline get_winding(m.x, m.y, m.z)
-            #partial switch DO_FACE_CULLING {
-            case .BACK:
-                winding or_continue mesh
-            case .FRONT:
-                (!winding) or_continue mesh
-            }
-        }
 		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
 		clip: for ci := 0; ci < clipped_end; ci += 3 {
 			// clip space
@@ -274,6 +260,13 @@ draw_triangles :: proc() {
 			v1.xyz /= v1.w
 			v2.xyz /= v2.w
 			v3.xyz /= v3.w
+			winding := #force_inline get_winding(v1^, v2^, v3^)
+			#partial switch DO_FACE_CULLING {
+			case .BACK:
+				winding or_continue mesh
+			case .FRONT:
+				(!winding) or_continue mesh
+			}
 			r1 := #force_inline normalize(v1^)
 			r2 := #force_inline normalize(v2^)
 			r3 := #force_inline normalize(v3^)

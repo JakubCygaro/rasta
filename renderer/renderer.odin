@@ -15,10 +15,29 @@ vec4u8 :: [4]u8
 mat4 :: matrix[4, 4]f32
 mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
+
 Camera :: struct {
 	pos, pos_z_dir, right, up, front: vec3,
 	pitch, yaw:                       f32,
 }
+Pixel_Format :: sdl3.PixelFormat
+
+when ODIN_ENDIAN == .Little {
+	Color_Component :: enum {
+		A = 0,
+		B,
+		G,
+		R,
+	}
+} else {
+	Color_Component :: enum {
+		R = 0,
+		G,
+		B,
+		A,
+	}
+}
+
 
 Vert :: struct {
 	vert:  vec3,
@@ -53,6 +72,7 @@ Buffers :: struct {
 	depth:   []u16,
 }
 
+Element_Buffer :: []int
 Mesh :: []f32
 MAX_ATTRIB_COUNT :: 16
 Vertex_Attributes :: [MAX_ATTRIB_COUNT]f32
@@ -71,6 +91,8 @@ _shader: Shader
 _mesh: Mesh
 @(private)
 _vac: ^Vertex_Attribute_Conf
+@(private)
+_ebuf: ^Element_Buffer
 @(private)
 _near, _far: f32
 
@@ -136,8 +158,6 @@ clip_intersect_edge :: proc(t0, t1: ^Clipped, v0, v1: f32) -> Clipped {
 	for vai in 0 ..< _vac.vs_input_count {
 		v.attribs[vai] = (1 - t) * t0.attribs[vai] + t * t0.attribs[vai]
 	}
-	// v.color = (1 - t) * t0.color + t * t1.color
-	// v.norm = (1 - t) * t0.norm + t * t1.norm
 	return v
 }
 
@@ -242,24 +262,35 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 	}
 	return end
 }
-// @(private)
-// vert_to_clipped :: proc(v: Vert) -> Clipped {
-// 	return Clipped{vert = compress_values(**v.vert, 1.0), norm = v.norm, color = v.color}
-// }
+@(private)
+_elem_buf_ptr: int = 0
+
+@(private)
+next_mesh_idx :: proc(current: int) -> (next: int, done: bool) {
+	if _ebuf == nil {
+        next = current + 3 * _vac.vs_input_count
+        done = next < len(_mesh)
+	} else {
+		_elem_buf_ptr += 1
+		next = _ebuf[_elem_buf_ptr] * 3 * _vac.vs_input_count
+		done = _elem_buf_ptr < len(_ebuf)
+	}
+    // fmt.println(next, done)
+	return next, done
+}
 draw_triangles :: proc() {
+	_elem_buf_ptr = 0
 	p := vec4{}
 	color := vec4{}
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
-	mesh: for i := 0; i < len(_mesh); i += 3 * _vac.vs_input_count {
+	mesh: for i := 0; i < len(_mesh); {
 		clipped: [12]Clipped
-		// clipped[0] = #force_inline vert_to_clipped(_mesh[i + 0])
-		// clipped[1] = #force_inline vert_to_clipped(_mesh[i + 1])
-		// clipped[2] = #force_inline vert_to_clipped(_mesh[i + 2])
 		i0 := i
 		i1 := i + _vac.vs_input_count
 		i2 := i + 2 * _vac.vs_input_count
+		i = #force_inline next_mesh_idx(i) or_break
 		clipped[0].vert = vs(d, _mesh[i0:i0 + _vac.vs_input_count], clipped[0].attribs[:])
 		clipped[1].vert = vs(d, _mesh[i1:i1 + _vac.vs_input_count], clipped[1].attribs[:])
 		clipped[2].vert = vs(d, _mesh[i2:i2 + _vac.vs_input_count], clipped[2].attribs[:])
@@ -334,7 +365,6 @@ draw_triangles :: proc() {
 				}
 			}
 		}
-
 	}
 }
 
@@ -346,24 +376,6 @@ interpolate_attribs :: proc(c1, c2, c3: ^Clipped, l1, l2, l3: f32) -> Clipped {
 		cout.attribs[vai] = l1 * c1.attribs[vai] + l2 * c2.attribs[vai] + l3 * c3.attribs[vai]
 	}
 	return cout
-	// vert: vec4
-	// vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
-	// vert.y = l1 * c1.vert.y + l2 * c2.vert.y + l3 * c3.vert.y
-	// vert.z = l1 * c1.vert.z + l2 * c2.vert.z + l3 * c3.vert.z
-	// vert.w = l1 * c1.vert.w + l2 * c2.vert.w + l3 * c3.vert.w
-	//
-	// color: vec4
-	// color.x = l1 * c1.color.x + l2 * c2.color.x + l3 * c3.color.x
-	// color.y = l1 * c1.color.y + l2 * c2.color.y + l3 * c3.color.y
-	// color.z = l1 * c1.color.z + l2 * c2.color.z + l3 * c3.color.z
-	// color.a = l1 * c1.color.a + l2 * c2.color.a + l3 * c3.color.a
-	//
-	// norm: vec3
-	// norm.x = l1 * c1.norm.x + l2 * c2.norm.x + l3 * c3.norm.x
-	// norm.y = l1 * c1.norm.y + l2 * c2.norm.y + l3 * c3.norm.y
-	// norm.z = l1 * c1.norm.z + l2 * c2.norm.z + l3 * c3.norm.z
-
-	// return Clipped{vert = vert, color = color, norm = norm}
 }
 
 get_pixel_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
@@ -371,99 +383,6 @@ get_pixel_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
 }
 get_pixel_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> u8 {
 	return (#force_inline get_pixel_ptr_u8(surf, x, y))^
-}
-
-Pixel_Format :: sdl3.PixelFormat
-
-// Pixel_Format_Size :: #sparse [Pixel_Format]int {
-//     .RGBA32 = 4,
-//     .ARGB32 = 4,
-//     .RGB24 = 3,
-//     .BGR24 = 3
-//     .UNKNOWN
-//     .INDEX1LSB
-//     .INDEX1MSB
-//     .INDEX2LSB
-//     .INDEX2MSB
-//     .INDEX4LSB
-//     .INDEX4MSB
-//     .INDEX8
-//     .RGB332
-//     .XRGB4444
-//     .XBGR4444
-//     .XRGB1555
-//     .XBGR1555
-//     .ARGB4444
-//     .RGBA4444
-//     .ABGR4444
-//     .BGRA4444
-//     .ARGB1555
-//     .RGBA5551
-//     .ABGR1555
-//     .BGRA5551
-//     .RGB565
-//     .BGR565
-//     .XRGB8888
-//     .RGBX8888
-//     .XBGR8888
-//     .BGRX8888
-//     .ARGB8888
-//     .RGBA8888
-//     .XRGB2101010
-//     .XBGR2101010
-//     .ARGB2101010
-//     .ABGR2101010
-//     .RGB48
-//     .BGR48
-//     .RGBA64
-//     .ARGB64
-//     .BGRA64
-//     .ABGR64
-//     .RGB48_FLOAT
-//     .BGR48_FLOAT
-//     .RGBA64_FLOAT
-//     .ARGB64_FLOAT
-//     .BGRA64_FLOAT
-//     .ABGR64_FLOAT
-//     .RGB96_FLOAT
-//     .BGR96_FLOAT
-//     .RGBA128_FLOAT
-//     .ARGB128_FLOAT
-//     .BGRA128_FLOAT
-//     .ABGR128_FLOAT
-//     .YV12
-//     .IYUV
-//     .YUY2
-//     .UYVY
-//     .YVYU
-//     .NV12
-//     .NV21
-//     .P010
-//     .EXTERNAL_OES
-//     .MJPG
-//     .BGRA32
-//     .ABGR32
-//     .RGBX32
-//     .XRGB32
-//     .BGRX32
-//     .XBGR32
-// }
-
-
-when ODIN_ENDIAN == .Little {
-	Color_Component :: enum {
-		A = 0,
-		B,
-		G,
-		R,
-	}
-} else {
-	Color_Component :: enum {
-		R = 0,
-		G,
-		B,
-		A,
-	}
 }
 
 @(private)

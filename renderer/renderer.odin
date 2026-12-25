@@ -64,8 +64,16 @@ Shader :: struct {
 	fs:   frag_proc,
 	data: rawptr,
 }
-vert_proc :: proc(data: rawptr, loc: []f32, out: []f32) -> vec4
-frag_proc :: proc(data: rawptr, vin: ^vec4, in_: []f32) -> vec4
+
+Layout :: struct #raw_union {
+	f:  []f32,
+	v2: []vec2,
+	v3: []vec3,
+	v4: []vec4,
+}
+
+vert_proc :: proc(data: rawptr, loc: Layout, out: Layout) -> vec4
+frag_proc :: proc(data: rawptr, vin: ^vec4, in_: Layout) -> vec4
 
 Buffers :: struct {
 	surface: ^sdl3.Surface,
@@ -266,17 +274,16 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 _elem_buf_ptr: int = 0
 
 @(private)
-next_mesh_idx :: proc(current: int) -> (next: int, done: bool) {
+next_mesh_idx :: proc(current: int) -> (next: int, ok: bool) {
 	if _ebuf == nil {
-        next = current + 3 * _vac.vs_input_count
-        done = next < len(_mesh)
+		next = current + 3 * _vac.vs_input_count
+		ok = next < len(_mesh)
 	} else {
 		_elem_buf_ptr += 1
 		next = _ebuf[_elem_buf_ptr] * 3 * _vac.vs_input_count
-		done = _elem_buf_ptr < len(_ebuf)
+		ok = _elem_buf_ptr < len(_ebuf)
 	}
-    // fmt.println(next, done)
-	return next, done
+	return next, ok
 }
 draw_triangles :: proc() {
 	_elem_buf_ptr = 0
@@ -285,15 +292,30 @@ draw_triangles :: proc() {
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
-	mesh: for i := 0; i < len(_mesh); {
+	ok: bool = true
+	i := 0
+	mesh: for {
+		(ok) or_break
 		clipped: [12]Clipped
 		i0 := i
 		i1 := i + _vac.vs_input_count
 		i2 := i + 2 * _vac.vs_input_count
-		i = #force_inline next_mesh_idx(i) or_break
-		clipped[0].vert = vs(d, _mesh[i0:i0 + _vac.vs_input_count], clipped[0].attribs[:])
-		clipped[1].vert = vs(d, _mesh[i1:i1 + _vac.vs_input_count], clipped[1].attribs[:])
-		clipped[2].vert = vs(d, _mesh[i2:i2 + _vac.vs_input_count], clipped[2].attribs[:])
+		i, ok = #force_inline next_mesh_idx(i)
+		clipped[0].vert = vs(
+			d,
+			Layout{f = _mesh[i0:i0 + _vac.vs_input_count]},
+			Layout{f = clipped[0].attribs[:]},
+		)
+		clipped[1].vert = vs(
+			d,
+			Layout{f = _mesh[i1:i1 + _vac.vs_input_count]},
+			Layout{f = clipped[1].attribs[:]},
+		)
+		clipped[2].vert = vs(
+			d,
+			Layout{f = _mesh[i2:i2 + _vac.vs_input_count]},
+			Layout{f = clipped[2].attribs[:]},
+		)
 		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
 		clip: for ci := 0; ci < clipped_end; ci += 3 {
 			// clip space
@@ -353,7 +375,7 @@ draw_triangles :: proc() {
 					lsum := l1 + l2 + l3
 					l1 /= lsum; l2 /= lsum; l3 /= lsum
 					cli := #force_inline interpolate_attribs(cl1, cl2, cl3, l1, l2, l3)
-					color := fs(d, &cli.vert, cli.attribs[:])
+					color := fs(d, &cli.vert, Layout{f = cli.attribs[:]})
 					// color.a = 1.0
 					pxl_color: u32
 					when ODIN_ENDIAN == .Little {

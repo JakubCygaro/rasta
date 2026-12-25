@@ -45,12 +45,20 @@ Shader :: struct {
 	fs:   frag_proc,
 	data: rawptr,
 }
-vert_proc :: proc(data: rawptr, vin: ^Vert) -> vec4
-frag_proc :: proc(data: rawptr, vin: ^Clipped) -> vec4
+vert_proc :: proc(data: rawptr, loc: []f32, out: []f32) -> vec4
+frag_proc :: proc(data: rawptr, vin: ^vec4, in_: []f32) -> vec4
 
 Buffers :: struct {
 	surface: ^sdl3.Surface,
 	depth:   []u16,
+}
+
+Mesh :: []f32
+MAX_ATTRIB_COUNT :: 16
+Vertex_Attributes :: [MAX_ATTRIB_COUNT]f32
+Vertex_Attribute_Conf :: struct {
+	vs_input_count: int,
+	attrib_count:   int,
 }
 
 @(private)
@@ -60,12 +68,14 @@ _bufs: ^Buffers
 @(private)
 _shader: Shader
 @(private)
-_mesh: []Vert
+_mesh: Mesh
+@(private)
+_vac: ^Vertex_Attribute_Conf
 @(private)
 _near, _far: f32
 
-bind_mesh :: proc(m: []Vert) {
-	_mesh = m
+bind_mesh :: proc(m: Mesh, vac: ^Vertex_Attribute_Conf) {
+	_mesh, _vac = m, vac
 }
 bind_shader :: proc(s: Shader) {
 	_shader = s
@@ -113,18 +123,21 @@ clip_zw :: proc(z, w: f32) -> bool {
 	return -w < z && z < w
 }
 Clipped :: struct {
-	vert, color: vec4,
-	norm:        vec3,
+	vert:    vec4,
+	attribs: Vertex_Attributes,
 }
 
 @(private)
-clip_intersect_edge :: proc(t0, t1: Clipped, v0, v1: f32) -> Clipped {
+clip_intersect_edge :: proc(t0, t1: ^Clipped, v0, v1: f32) -> Clipped {
 	t := v0 / (v0 - v1)
 
 	v: Clipped
 	v.vert = (1 - t) * t0.vert + t * t1.vert
-	v.color = (1 - t) * t0.color + t * t1.color
-	v.norm = (1 - t) * t0.norm + t * t1.norm
+	for vai in 0 ..< _vac.vs_input_count {
+		v.attribs[vai] = (1 - t) * t0.attribs[vai] + t * t0.attribs[vai]
+	}
+	// v.color = (1 - t) * t0.color + t * t1.color
+	// v.norm = (1 - t) * t0.norm + t * t1.norm
 	return v
 }
 
@@ -144,8 +157,8 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 3
 	case 0b001:
-		v01 := clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
-		v02 := clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
+		v01 := clip_intersect_edge(&triangle[0], &triangle[1], values[0], values[1])
+		v02 := clip_intersect_edge(&triangle[0], &triangle[2], values[0], values[2])
 		result[result_ptr] = v01; result_ptr += 1
 		result[result_ptr] = triangle[1]; result_ptr += 1
 		result[result_ptr] = triangle[2]; result_ptr += 1
@@ -154,8 +167,8 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = v02; result_ptr += 1
 		return 6
 	case 0b010:
-		v10 := clip_intersect_edge(triangle[1], triangle[0], values[1], values[0])
-		v12 := clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
+		v10 := clip_intersect_edge(&triangle[1], &triangle[0], values[1], values[0])
+		v12 := clip_intersect_edge(&triangle[1], &triangle[2], values[1], values[2])
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = v10; result_ptr += 1
 		result[result_ptr] = triangle[2]; result_ptr += 1
@@ -164,8 +177,8 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 		result[result_ptr] = triangle[2]; result_ptr += 1
 		return 6
 	case 0b100:
-		v20 := clip_intersect_edge(triangle[2], triangle[0], values[2], values[0])
-		v21 := clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
+		v20 := clip_intersect_edge(&triangle[2], &triangle[0], values[2], values[0])
+		v21 := clip_intersect_edge(&triangle[2], &triangle[1], values[2], values[1])
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = triangle[1]; result_ptr += 1
 		result[result_ptr] = v21; result_ptr += 1
@@ -176,30 +189,30 @@ clip_triangle :: proc(triangle, result: []Clipped, eq: vec4) -> int {
 	case 0b110:
 		result[result_ptr] = triangle[0]; result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(
-			triangle[1],
-			triangle[0],
+			&triangle[1],
+			&triangle[0],
 			values[1],
 			values[0],
 		); result_ptr += 1
 		result[result_ptr] = clip_intersect_edge(
-			triangle[2],
-			triangle[0],
+			&triangle[2],
+			&triangle[0],
 			values[2],
 			values[0],
 		); result_ptr += 1
 		return 3
 	case 0b101:
-		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[1], values[0], values[1])
+		result[result_ptr] = clip_intersect_edge(&triangle[0], &triangle[1], values[0], values[1])
 		result_ptr += 1
 		result[result_ptr] = triangle[1]
 		result_ptr += 1
-		result[result_ptr] = clip_intersect_edge(triangle[2], triangle[1], values[2], values[1])
+		result[result_ptr] = clip_intersect_edge(&triangle[2], &triangle[1], values[2], values[1])
 		result_ptr += 1
 		return 3
 	case 0b011:
-		result[result_ptr] = clip_intersect_edge(triangle[0], triangle[2], values[0], values[2])
+		result[result_ptr] = clip_intersect_edge(&triangle[0], &triangle[2], values[0], values[2])
 		result_ptr += 1
-		result[result_ptr] = clip_intersect_edge(triangle[1], triangle[2], values[1], values[2])
+		result[result_ptr] = clip_intersect_edge(&triangle[1], &triangle[2], values[1], values[2])
 		result_ptr += 1
 		result[result_ptr] = triangle[2]
 		result_ptr += 1
@@ -229,24 +242,27 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 	}
 	return end
 }
-@(private)
-vert_to_clipped :: proc(v: Vert) -> Clipped {
-	return Clipped{vert = compress_values(**v.vert, 1.0), norm = v.norm, color = v.color}
-}
+// @(private)
+// vert_to_clipped :: proc(v: Vert) -> Clipped {
+// 	return Clipped{vert = compress_values(**v.vert, 1.0), norm = v.norm, color = v.color}
+// }
 draw_triangles :: proc() {
 	p := vec4{}
 	color := vec4{}
 	buf := make([]vec4, len(_mesh), context.temp_allocator)
 	vs, fs, d := _shader.vs, _shader.fs, _shader.data
 	defer free_all(context.temp_allocator)
-	mesh: for i := 0; i < len(_mesh); i += 3 {
+	mesh: for i := 0; i < len(_mesh); i += 3 * _vac.vs_input_count {
 		clipped: [12]Clipped
-		clipped[0] = #force_inline vert_to_clipped(_mesh[i + 0])
-		clipped[1] = #force_inline vert_to_clipped(_mesh[i + 1])
-		clipped[2] = #force_inline vert_to_clipped(_mesh[i + 2])
-		clipped[0].vert = vs(d, &_mesh[i + 0])
-		clipped[1].vert = vs(d, &_mesh[i + 1])
-		clipped[2].vert = vs(d, &_mesh[i + 2])
+		// clipped[0] = #force_inline vert_to_clipped(_mesh[i + 0])
+		// clipped[1] = #force_inline vert_to_clipped(_mesh[i + 1])
+		// clipped[2] = #force_inline vert_to_clipped(_mesh[i + 2])
+		i0 := i
+		i1 := i + _vac.vs_input_count
+		i2 := i + 2 * _vac.vs_input_count
+		clipped[0].vert = vs(d, _mesh[i0:i0 + _vac.vs_input_count], clipped[0].attribs[:])
+		clipped[1].vert = vs(d, _mesh[i1:i1 + _vac.vs_input_count], clipped[1].attribs[:])
+		clipped[2].vert = vs(d, _mesh[i2:i2 + _vac.vs_input_count], clipped[2].attribs[:])
 		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
 		clip: for ci := 0; ci < clipped_end; ci += 3 {
 			// clip space
@@ -306,7 +322,7 @@ draw_triangles :: proc() {
 					lsum := l1 + l2 + l3
 					l1 /= lsum; l2 /= lsum; l3 /= lsum
 					cli := #force_inline interpolate_attribs(cl1, cl2, cl3, l1, l2, l3)
-					color := fs(d, &cli)
+					color := fs(d, &cli.vert, cli.attribs[:])
 					// color.a = 1.0
 					pxl_color: u32
 					when ODIN_ENDIAN == .Little {
@@ -314,7 +330,7 @@ draw_triangles :: proc() {
 					} else {
 						pxl_color = #force_inline f32color_to_u32rgba(color)
 					}
-					#force_inline set_pixel(_bufs.surface, int(p.x), int(p.y), pxl_color)
+					#force_inline set_pixel_u32(_bufs.surface, int(p.x), int(p.y), pxl_color)
 				}
 			}
 		}
@@ -324,44 +340,147 @@ draw_triangles :: proc() {
 
 @(private)
 interpolate_attribs :: proc(c1, c2, c3: ^Clipped, l1, l2, l3: f32) -> Clipped {
-	vert: vec4
-	vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
-	vert.y = l1 * c1.vert.y + l2 * c2.vert.y + l3 * c3.vert.y
-	vert.z = l1 * c1.vert.z + l2 * c2.vert.z + l3 * c3.vert.z
-	vert.w = l1 * c1.vert.w + l2 * c2.vert.w + l3 * c3.vert.w
+	cout: Clipped
+	cout.vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
+	for vai in 0 ..< _vac.attrib_count {
+		cout.attribs[vai] = l1 * c1.attribs[vai] + l2 * c2.attribs[vai] + l3 * c3.attribs[vai]
+	}
+	return cout
+	// vert: vec4
+	// vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
+	// vert.y = l1 * c1.vert.y + l2 * c2.vert.y + l3 * c3.vert.y
+	// vert.z = l1 * c1.vert.z + l2 * c2.vert.z + l3 * c3.vert.z
+	// vert.w = l1 * c1.vert.w + l2 * c2.vert.w + l3 * c3.vert.w
+	//
+	// color: vec4
+	// color.x = l1 * c1.color.x + l2 * c2.color.x + l3 * c3.color.x
+	// color.y = l1 * c1.color.y + l2 * c2.color.y + l3 * c3.color.y
+	// color.z = l1 * c1.color.z + l2 * c2.color.z + l3 * c3.color.z
+	// color.a = l1 * c1.color.a + l2 * c2.color.a + l3 * c3.color.a
+	//
+	// norm: vec3
+	// norm.x = l1 * c1.norm.x + l2 * c2.norm.x + l3 * c3.norm.x
+	// norm.y = l1 * c1.norm.y + l2 * c2.norm.y + l3 * c3.norm.y
+	// norm.z = l1 * c1.norm.z + l2 * c2.norm.z + l3 * c3.norm.z
 
-	color: vec4
-	color.x = l1 * c1.color.x + l2 * c2.color.x + l3 * c3.color.x
-	color.y = l1 * c1.color.y + l2 * c2.color.y + l3 * c3.color.y
-	color.z = l1 * c1.color.z + l2 * c2.color.z + l3 * c3.color.z
-	color.a = l1 * c1.color.a + l2 * c2.color.a + l3 * c3.color.a
-
-	norm: vec3
-	norm.x = l1 * c1.norm.x + l2 * c2.norm.x + l3 * c3.norm.x
-	norm.y = l1 * c1.norm.y + l2 * c2.norm.y + l3 * c3.norm.y
-	norm.z = l1 * c1.norm.z + l2 * c2.norm.z + l3 * c3.norm.z
-
-	return Clipped{vert = vert, color = color, norm = norm}
+	// return Clipped{vert = vert, color = color, norm = norm}
 }
 
-get_pixel :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
-	pxls := transmute([^]u8)surf.pixels
-	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
-	return pxl^
+get_pixel_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
+	return (#force_inline get_pixel_ptr_u32(surf, x, y))^
+}
+get_pixel_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> u8 {
+	return (#force_inline get_pixel_ptr_u8(surf, x, y))^
+}
+
+Pixel_Format :: sdl3.PixelFormat
+
+// Pixel_Format_Size :: #sparse [Pixel_Format]int {
+//     .RGBA32 = 4,
+//     .ARGB32 = 4,
+//     .RGB24 = 3,
+//     .BGR24 = 3
+//     .UNKNOWN
+//     .INDEX1LSB
+//     .INDEX1MSB
+//     .INDEX2LSB
+//     .INDEX2MSB
+//     .INDEX4LSB
+//     .INDEX4MSB
+//     .INDEX8
+//     .RGB332
+//     .XRGB4444
+//     .XBGR4444
+//     .XRGB1555
+//     .XBGR1555
+//     .ARGB4444
+//     .RGBA4444
+//     .ABGR4444
+//     .BGRA4444
+//     .ARGB1555
+//     .RGBA5551
+//     .ABGR1555
+//     .BGRA5551
+//     .RGB565
+//     .BGR565
+//     .XRGB8888
+//     .RGBX8888
+//     .XBGR8888
+//     .BGRX8888
+//     .ARGB8888
+//     .RGBA8888
+//     .XRGB2101010
+//     .XBGR2101010
+//     .ARGB2101010
+//     .ABGR2101010
+//     .RGB48
+//     .BGR48
+//     .RGBA64
+//     .ARGB64
+//     .BGRA64
+//     .ABGR64
+//     .RGB48_FLOAT
+//     .BGR48_FLOAT
+//     .RGBA64_FLOAT
+//     .ARGB64_FLOAT
+//     .BGRA64_FLOAT
+//     .ABGR64_FLOAT
+//     .RGB96_FLOAT
+//     .BGR96_FLOAT
+//     .RGBA128_FLOAT
+//     .ARGB128_FLOAT
+//     .BGRA128_FLOAT
+//     .ABGR128_FLOAT
+//     .YV12
+//     .IYUV
+//     .YUY2
+//     .UYVY
+//     .YVYU
+//     .NV12
+//     .NV21
+//     .P010
+//     .EXTERNAL_OES
+//     .MJPG
+//     .BGRA32
+//     .ABGR32
+//     .RGBX32
+//     .XRGB32
+//     .BGRX32
+//     .XBGR32
+// }
+
+
+when ODIN_ENDIAN == .Little {
+	Color_Component :: enum {
+		A = 0,
+		B,
+		G,
+		R,
+	}
+} else {
+	Color_Component :: enum {
+		R = 0,
+		G,
+		B,
+		A,
+	}
 }
 
 @(private)
-get_pixel_ptr :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u32 {
+get_pixel_ptr_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u32 {
+	pxl := #force_inline get_pixel_ptr_u8(surf, x, y)
+	return transmute(^u32)pxl
+}
+@(private)
+get_pixel_ptr_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u8 {
 	pxls := transmute([^]u8)surf.pixels
-	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
+	pxl := &pxls[y * int(surf.pitch) + x * 4]
 	return pxl
 }
 
 @(private)
-set_pixel :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {
-	pxls := transmute([^]u8)surf.pixels
-	pxl := transmute(^u32)&pxls[y * int(surf.pitch) + x * 4]
-	pxl^ = color
+set_pixel_u32 :: proc(surf: ^sdl3.Surface, x, y: int, color: u32) {
+	(#force_inline get_pixel_ptr_u32(surf, x, y))^ = color
 }
 
 get_winding :: proc(v0, v1, v2: vec4) -> (pos_z: bool) {

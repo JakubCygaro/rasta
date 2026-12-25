@@ -39,18 +39,19 @@ init_buffers :: proc() {
 }
 
 
-basic_vert :: proc(d: rawptr, vin: ^r.Vert) -> r.vec4 {
+basic_vert :: proc(d: rawptr, loc: []f32, out: []f32) -> r.vec4 {
 	d := transmute(^ShaderData)d
-	vert := d.proj * d.view * d.model * [4]f32{**vin.vert, 1.0}
+	vert := d.proj * d.view * d.model * [4]f32{loc[0], loc[1], loc[2], 1.0}
+	copy(out[0:3], loc[3:6])
 	return vert
 }
 colors := [?]r.vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 c_ptr := 0
-basic_frag :: proc(d: rawptr, vin: ^r.Clipped) -> r.vec4 {
+basic_frag :: proc(d: rawptr, vin: ^r.vec4, in_: []f32) -> r.vec4 {
 	d := transmute(^ShaderData)d
-	c_ptr = (c_ptr + 1) % len(colors)
-	d.idx += 1
-	return compress_values(**vin.color.rgb, 1.0)
+	// c_ptr = (c_ptr + 1) % len(colors)
+	// d.idx += 1
+	return compress_values(in_[0], in_[1], in_[2], 1.0)
 }
 
 
@@ -75,7 +76,7 @@ camera_rotate :: proc(yaw, pitch: f32) {
 }
 
 main :: proc() {
-	cube = get_cube_mesh()
+	// cube = get_cube_mesh()
 	defer delete(bufs.depth)
 
 	if !sdl3.Init({.VIDEO}) {
@@ -131,6 +132,10 @@ main :: proc() {
 		near_plane,
 		far_plane,
 	)
+	vac := r.Vertex_Attribute_Conf {
+		vs_input_count = 3 + 3, // vert + color
+		attrib_count   = 3, // only color
+	}
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -193,7 +198,7 @@ main :: proc() {
 		}
 		r.clear_color(0, 0, 0)
 		r.clear_depth()
-		r.bind_mesh(cube[:])
+		r.bind_mesh(cube, &vac)
 		shd.view = r.get_look_at_matrix(&camera)
 		rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
 		shd.model = rotm * linalg.identity(r.mat4)
@@ -202,13 +207,13 @@ main :: proc() {
 		r.draw_triangles()
 		shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
 		r.draw_triangles()
-		r.bind_mesh(triangle[:])
-		r.DO_FACE_CULLING = .NONE
-		shd.model =
-			r.get_rotation_matrix({1.0, 0, 0}, rot) *
-			r.get_translation_matrix(-5, 0, 0) *
-			linalg.identity(r.mat4)
-		r.draw_triangles()
+		// r.bind_mesh(triangle[:])
+		// r.DO_FACE_CULLING = .NONE
+		// shd.model =
+		// 	r.get_rotation_matrix({1.0, 0, 0}, rot) *
+		// 	r.get_translation_matrix(-5, 0, 0) *
+		// 	linalg.identity(r.mat4)
+		// r.draw_triangles()
 
 		rot += 0.02
 		// r.draw_triangles()
@@ -218,53 +223,96 @@ main :: proc() {
 		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
 	}
 }
-cube: [36]r.Vert
-get_cube_mesh :: proc() -> [36]r.Vert {
-	cube := [?]r.Vert {
-		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, -0.5, -0.5}, c = { 0, 1, 0, 1 }),
-		r.vert({0.5, 0.5, -0.5}, c = { 0, 0, 1, 1 }),
-		r.vert({0.5, 0.5, -0.5}, c = { 1, 0, 0, 1 }),
-		r.vert({-0.5, 0.5, -0.5}, c = { 0, 1, 0, 1 }),
-		r.vert({-0.5, -0.5, -0.5}, c = { 0, 0, 1, 1 }),
+cube := r.Mesh{
+		-0.5, -0.5, -0.5, 1, 0, 0,
+		0.5, -0.5, -0.5, 0, 1, 0,
+		0.5, 0.5, -0.5, 0, 0, 1,
+		0.5, 0.5, -0.5, 1, 0, 0,
+		-0.5, 0.5, -0.5, 0, 1, 0,
+		-0.5, -0.5, -0.5, 0, 0, 1,
 		// Front ace
-		r.vert({-0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
-		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({-0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({-0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+		-0.5, -0.5, 0.5, 1, 0, 0,
+		0.5, 0.5, 0.5, 0, 1, 0,
+		0.5, -0.5, 0.5, 0, 0, 1,
+		0.5, 0.5, 0.5, 1, 0, 0,
+		-0.5, -0.5, 0.5, 0, 1, 0,
+		-0.5, 0.5, 0.5, 0, 0, 1,
 		// Let ace
-		r.vert({-0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
-		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
-		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
-		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+		-0.5, 0.5, 0.5, 1, 0, 0,
+		-0.5, -0.5, -0.5, 0, 1, 0,
+		-0.5, 0.5, -0.5, 0, 0, 1,
+		-0.5, -0.5, -0.5, 1, 0, 0,
+		-0.5, 0.5, 0.5, 0, 1, 0,
+		-0.5, -0.5, 0.5, 0, 0, 1,
 		// Right ace
-		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
-		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
-		r.vert({0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+		0.5, 0.5, 0.5, 1, 0, 0,
+		0.5, 0.5, -0.5, 0, 1, 0,
+		0.5, -0.5, -0.5, 0, 0, 1,
+		0.5, -0.5, -0.5, 1, 0, 0,
+		0.5, -0.5, 0.5, 0, 1, 0,
+		0.5, 0.5, 0.5, 0, 0, 1,
 		// Bottom ace
-		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
-		r.vert({0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
-		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+		-0.5, -0.5, -0.5, 1, 0, 0,
+		0.5, -0.5, 0.5, 0, 1, 0,
+		0.5, -0.5, -0.5, 0, 0, 1,
+		0.5, -0.5, 0.5, 1, 0, 0,
+		-0.5, -0.5, -0.5, 0, 1, 0,
+		-0.5, -0.5, 0.5, 0, 0, 1,
 		// Top ace
-		r.vert({-0.5, 0.5, -0.5}, c = {1, 0, 0, 1}),
-		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
-		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
-		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
-		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
-		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
-	}
-	return cube
+		-0.5, 0.5, -0.5, 1, 0, 0,
+		0.5, 0.5, -0.5, 0, 1, 0,
+		0.5, 0.5, 0.5, 0, 0, 1,
+		0.5, 0.5, 0.5, 1, 0, 0,
+		-0.5, 0.5, 0.5, 0, 1, 0,
+		-0.5, 0.5, -0.5, 0, 0, 1,
 }
+// cube: [36]r.Vert
+// get_cube_mesh :: proc() -> [36]r.Vert {
+// 	cube := [?]r.Vert {
+// 		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({0.5, 0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
+// 		// Front ace
+// 		r.vert({-0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		// Let ace
+// 		r.vert({-0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		// Right ace
+// 		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		// Bottom ace
+// 		r.vert({-0.5, -0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, -0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, -0.5, -0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({0.5, -0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, -0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, -0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		// Top ace
+// 		r.vert({-0.5, 0.5, -0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({0.5, 0.5, -0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({0.5, 0.5, 0.5}, c = {0, 0, 1, 1}),
+// 		r.vert({0.5, 0.5, 0.5}, c = {1, 0, 0, 1}),
+// 		r.vert({-0.5, 0.5, 0.5}, c = {0, 1, 0, 1}),
+// 		r.vert({-0.5, 0.5, -0.5}, c = {0, 0, 1, 1}),
+// 	}
+// 	return cube
+// }
 triangle := []r.Vert {
 	{{-0.5, 0.0, 0.0}, {}, {1.0, 0.0, 0.0, 1}},
 	{{0.5, 0.0, 0.0}, {}, {0.0, 1.0, 0.0, 1}},

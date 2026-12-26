@@ -96,3 +96,12 @@ get_perspective_matrix :: proc(fov, aspect, near, far: f32) -> mat4 {
 	return p
 }
 
+get_scale_matrix :: proc(s: vec3) -> mat4 {
+	return mat4 {
+        s.x, 0, 0, 0,
+        0, s.y, 0, 0,
+        0, 0, s.z, 0,
+        0, 0, 0,   1,
+    }
+}
+

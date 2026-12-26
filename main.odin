@@ -10,12 +10,6 @@ import "core:time"
 import r "renderer"
 import "vendor:sdl3"
 
-ShaderData :: struct {
-	model: r.mat4,
-	view:  r.mat4,
-	proj:  r.mat4,
-	idx:   int,
-}
 screen_width := 800
 screen_height := 600
 near_plane: f32 = 0.10
@@ -27,8 +21,7 @@ mouse_pos: r.vec2
 mouse_left_down: bool
 
 bufs := r.Buffers{}
-sh := r.Shader{}
-shd := ShaderData{}
+shd := Basic_Shader_Data{}
 camera := r.Camera{}
 camera_speed: f32 = 0.05
 
@@ -36,24 +29,6 @@ init_buffers :: proc() {
 	bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
 	win_surface = sdl3.GetWindowSurface(sdl_win)
 	bufs.depth = make([]u16, screen_width * screen_height)
-}
-
-Basic_Vert_Idx :: enum {
-	COLOR_IN  = 1,
-	COLOR_OUT = 0,
-}
-
-basic_vert :: proc(d: rawptr, l: r.Layout, out: r.Layout) -> r.vec4 {
-	d := transmute(^ShaderData)d
-	vert := d.proj * d.view * d.model * [4]f32{**l.v3[0], 1.0}
-	out.v3[Basic_Vert_Idx.COLOR_OUT] = l.v3[Basic_Vert_Idx.COLOR_IN]
-	return vert
-}
-colors := [?]r.vec3{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
-c_ptr := 0
-basic_frag :: proc(d: rawptr, vin: ^r.vec4, in_: r.Layout) -> r.vec4 {
-	d := transmute(^ShaderData)d
-	return compress_values(**in_.v3[Basic_Vert_Idx.COLOR_OUT], 1.0)
 }
 
 
@@ -108,23 +83,12 @@ main :: proc() {
 	camera.pitch = 0
 	camera.front = {0, 0, -1}
 
-	sh.vs = basic_vert
-	sh.fs = basic_frag
-	sh.data = &shd
-	r.bind_shader(sh)
+	basic_shader.data = &shd
+	r.bind_shader(basic_shader)
 	r.bind_bufs(&bufs)
-	r.set_viewport(screen_width, screen_height)
-	r.set_near_far(0.1, 100.0)
-
+	r.set_viewport(screen_width, screen_height, 0.1, 100.0)
 	r.clear_color(0, 0, 0)
-	// sh.vs = paint_vert
-	// sh.fs = paint_frag
-	// sh.data = &shd
-	// r.bind_bufs(&bufs)
-	// r.bind_shader(sh)
-	// r.bind_mesh(paint_mesh[:])
-	// r.DEPTH_TEST = .NO_DEPTH_TEST
-	// r.DO_FACE_CULLING = .NONE
+
 
 	shd.model = linalg.identity(r.mat4)
 	shd.proj = r.get_perspective_matrix(
@@ -137,6 +101,23 @@ main :: proc() {
 		vs_input_count = 3 + 3, // vert + color
 		attrib_count   = 3, // only color
 	}
+	light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
+	light_source_data := Light_Source_Data{}
+	light_objects := []Light_Source{
+        {pos = {5, 0, 5}, color = { 0.1, 0.75, 0.1 }},
+        {pos = {0, 7, -3}, color = { 0.2, 0.3, 0.9 }},
+        {pos = {-1, -5, -3}, color = { 0.4, 0.1, 0.6 }},
+    }
+	light_source_shader.data = &light_source_data
+    light_object_data := Light_Object_Data{
+        lights = &light_sources,
+        ambient = {1, 1, 1},
+        ambient_strength = 0.10,
+        directional = { 0, -1, 0 },
+        dir_strength = 0.50,
+        diffuse_strength = 0.50,
+    }
+	light_object_shader.data = &light_object_data
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -147,7 +128,7 @@ main :: proc() {
 			case .WINDOW_RESIZED:
 				screen_width = int(ev.display.data1)
 				screen_height = int(ev.display.data2)
-				r.set_viewport(screen_width, screen_height)
+				r.set_viewport(screen_width, screen_height, 0.1, 100.0)
 				delete(bufs.depth)
 				sdl3.DestroySurface(bufs.surface)
 				init_buffers()
@@ -195,26 +176,54 @@ main :: proc() {
 		mouse: {
 			mb := sdl3.GetMouseState(&mouse_pos.x, &mouse_pos.y)
 			mouse_pos.x = (mouse_pos.x / f32(screen_width) * 2) - 1
-			mouse_pos.y = ((f32(screen_height) - mouse_pos.y) / f32(screen_height) * 2) - 1
+			mouse_pos.y = ((f32(screen_height) - mouse_pos.y) /
+                f32(screen_height) * 2) - 1
 		}
+		r.DO_FACE_CULLING = .BACK
+		r.compute_camera(&camera)
+		shd.view = r.get_look_at_matrix(&camera)
+		// rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
+		// shd.model = rotm * linalg.identity(r.mat4)
+
 		r.clear_color(0, 0, 0)
 		r.clear_depth()
-		r.bind_mesh(cube, &vac)
-		shd.view = r.get_look_at_matrix(&camera)
-		rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
-		shd.model = rotm * linalg.identity(r.mat4)
-		r.compute_camera(&camera)
-		r.DO_FACE_CULLING = .BACK
-		r.draw_triangles()
-		shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
-		r.draw_triangles()
-		r.bind_mesh(triangle, &vac)
-		r.DO_FACE_CULLING = .NONE
-		shd.model =
-			r.get_rotation_matrix({1.0, 0, 0}, rot) *
-			r.get_translation_matrix(-5, 0, 0) *
-			linalg.identity(r.mat4)
-		r.draw_triangles()
+		r.bind_mesh(cube_v3n3t2, &cube_v3n3t2_vac)
+		r.bind_shader(light_source_shader)
+		light_source_data.view = r.get_look_at_matrix(&camera)
+		light_source_data.proj = r.get_perspective_matrix(
+			fov,
+			f32(screen_height) / f32(screen_width),
+			near_plane,
+			far_plane,
+		)
+		for ls in light_sources {
+			light_source_data.model = r.get_translation_matrix(ls.pos) *
+                r.get_scale_matrix({.5, .5, .5}) *
+                linalg.identity(r.mat4)
+			light_source_data.color = ls.color
+			r.draw_triangles()
+		}
+		r.bind_shader(light_object_shader)
+        light_object_data.view = light_source_data.view
+        light_object_data.proj = light_source_data.proj
+        for lo in light_objects {
+			light_object_data.model = r.get_translation_matrix(lo.pos) *
+                linalg.identity(r.mat4)
+            light_object_data.invt =
+                linalg.transpose(linalg.inverse(light_source_data.model))
+			light_object_data.color = lo.color
+			r.draw_triangles()
+        }
+		// r.draw_triangles()
+		// shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
+		// r.draw_triangles()
+		// r.bind_mesh(triangle, &vac)
+		// r.DO_FACE_CULLING = .NONE
+		// shd.model =
+		// 	r.get_rotation_matrix({1.0, 0, 0}, rot) *
+		// 	r.get_translation_matrix(-5, 0, 0) *
+		// 	linalg.identity(r.mat4)
+		// r.draw_triangles()
 
 		rot += 0.02
 		// r.draw_triangles()
@@ -223,247 +232,4 @@ main :: proc() {
 		// time.sleep(time.Millisecond * 5)
 		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
 	}
-}
-cube := r.Mesh {
-	-0.5,
-	-0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	0.5,
-	-0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	0.5,
-	0.5,
-	-0.5,
-	0,
-	0,
-	1,
-	0.5,
-	0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	-0.5,
-	-0.5,
-	0,
-	0,
-	1,
-	// Front ace
-	-0.5,
-	-0.5,
-	0.5,
-	1,
-	0,
-	0,
-	0.5,
-	0.5,
-	0.5,
-	0,
-	1,
-	0,
-	0.5,
-	-0.5,
-	0.5,
-	0,
-	0,
-	1,
-	0.5,
-	0.5,
-	0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	-0.5,
-	0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	0.5,
-	0.5,
-	0,
-	0,
-	1,
-	// Let ace
-	-0.5,
-	0.5,
-	0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	-0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	0.5,
-	-0.5,
-	0,
-	0,
-	1,
-	-0.5,
-	-0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	0.5,
-	0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	-0.5,
-	0.5,
-	0,
-	0,
-	1,
-	// Right ace
-	0.5,
-	0.5,
-	0.5,
-	1,
-	0,
-	0,
-	0.5,
-	0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	0.5,
-	-0.5,
-	-0.5,
-	0,
-	0,
-	1,
-	0.5,
-	-0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	0.5,
-	-0.5,
-	0.5,
-	0,
-	1,
-	0,
-	0.5,
-	0.5,
-	0.5,
-	0,
-	0,
-	1,
-	// Bottom ace
-	-0.5,
-	-0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	0.5,
-	-0.5,
-	0.5,
-	0,
-	1,
-	0,
-	0.5,
-	-0.5,
-	-0.5,
-	0,
-	0,
-	1,
-	0.5,
-	-0.5,
-	0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	-0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	-0.5,
-	0.5,
-	0,
-	0,
-	1,
-	// Top ace
-	-0.5,
-	0.5,
-	-0.5,
-	1,
-	0,
-	0,
-	0.5,
-	0.5,
-	-0.5,
-	0,
-	1,
-	0,
-	0.5,
-	0.5,
-	0.5,
-	0,
-	0,
-	1,
-	0.5,
-	0.5,
-	0.5,
-	1,
-	0,
-	0,
-	-0.5,
-	0.5,
-	0.5,
-	0,
-	1,
-	0,
-	-0.5,
-	0.5,
-	-0.5,
-	0,
-	0,
-	1,
-}
-triangle := r.Mesh {
-	-0.5,
-	0.0,
-	0.0,
-	1.0,
-	0.0,
-	0.0,
-	0.5,
-	0.0,
-	0.0,
-	0.0,
-	1.0,
-	0.0,
-	0.0,
-	1.0,
-	0.0,
-	0.0,
-	0.0,
-	1.0,
 }

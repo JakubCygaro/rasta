@@ -3,6 +3,7 @@
 - delta time
 - fps limiter
 - fps-like movement, jumping - with ground collision detection
+- 2d textures and their sampling
 - obj file model loading
 - cube maps for skybox stuff
 - hitscan shooting eventually

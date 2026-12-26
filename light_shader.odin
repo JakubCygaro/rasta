@@ -1,0 +1,82 @@
+package main
+
+import "core:math"
+import "core:math/linalg"
+import "core:fmt"
+import r "renderer"
+
+
+light_source_shader := r.Shader {
+	vs = light_source_vert,
+	fs = light_source_frag,
+}
+
+Light_Source_Idx :: enum {
+	VERT_IN = 0,
+}
+
+Light_Source_Data :: struct {
+	model, view, proj: r.mat4,
+	color:             r.vec3,
+}
+
+light_source_vert :: proc(d: rawptr, l: r.Layout, out: r.Layout) -> r.vec4 {
+	d := transmute(^Light_Source_Data)d
+	return d.proj * d.view * d.model * r.vec4{**l.v3[Light_Source_Idx.VERT_IN], 1.0}
+}
+light_source_frag :: proc(d: rawptr, vin: ^r.vec4, in_: r.Layout) -> r.vec4 {
+	d := transmute(^Light_Source_Data)d
+	return r.vec4{**d.color, 1.0}
+}
+
+Light_Source :: struct {
+	pos, color: r.vec3,
+}
+
+Light_Object_Data :: struct {
+	model, view, proj, invt: r.mat4,
+	lights:                  ^[]Light_Source,
+    color: r.vec3,
+    ambient: r.vec3,
+    ambient_strength: f32,
+    directional: r.vec3,
+    dir_strength: f32,
+    diffuse_strength: f32,
+}
+
+light_object_shader := r.Shader {
+	vs = light_object_vert,
+	fs = light_object_frag,
+}
+Light_Object_Idx :: enum {
+	VERT_IN   = 0,
+	COLOR_OUT = 0,
+	NORMAL_IN = 1,
+}
+
+light_object_vert :: proc(d: rawptr, l: r.Layout, out: r.Layout) -> r.vec4 {
+	d := transmute(^Light_Object_Data)d
+	norm := d.invt * r.vec4{**l.v3[Light_Object_Idx.NORMAL_IN], 1.0}
+    norm = linalg.normalize(norm)
+    world := d.model * r.vec4{**l.v3[Light_Object_Idx.VERT_IN], 1.0}
+	//TODO: calculate the color
+    color: r.vec3
+    ambient := d.ambient * d.ambient_strength;
+    diffuse: r.vec3
+	for i := 0; i < len(d.lights); i += 1 {
+        light := &d.lights[i]
+
+        dir_to_light := linalg.normalize(light.pos - world.xyz)
+        diff := math.max(
+            linalg.dot(norm.xyz, dir_to_light), 0) *
+            d.diffuse_strength
+        diffuse += diff * light.color
+	}
+    color = (ambient + diffuse) * d.color
+    out.v3[Light_Object_Idx.COLOR_OUT] = color
+	return d.proj * d.view * world
+}
+light_object_frag :: proc(d: rawptr, vin: ^r.vec4, in_: r.Layout) -> r.vec4 {
+	d := transmute(^Light_Object_Data)d
+	return r.vec4{**in_.v3[Light_Object_Idx.COLOR_OUT], 1.0}
+}

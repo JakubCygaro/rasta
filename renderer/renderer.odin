@@ -113,12 +113,13 @@ bind_shader :: proc(s: Shader) {
 bind_bufs :: proc(b: ^Buffers) {
 	_bufs = b
 }
-set_viewport :: proc(w, h: int) {
+set_viewport :: proc(w, h: int, n, f: f32) {
 	_w, _h = w, h
-}
-set_near_far :: proc(n, f: f32) {
 	_near, _far = n, f
 }
+// set_near_far :: proc(n, f: f32) {
+// 	_near, _far = n, f
+// }
 
 DO_FACE_CULLING: FaceCull = .BACK
 DEPTH_TEST: DepthTest = .DO_DEPTH_TEST

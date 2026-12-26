@@ -8,6 +8,7 @@ import "core:os"
 import r "renderer"
 import "vendor:sdl3"
 
+running := true
 screen_width := 1000
 screen_height := 800
 near_plane: f32 = 0.10
@@ -50,6 +51,133 @@ camera_rotate :: proc(yaw, pitch: f32) {
 	camera.pos_z_dir = -linalg.normalize(camera.front)
 }
 
+process_events :: proc() {
+    ev: sdl3.Event
+    for sdl3.PollEvent(&ev) {
+        #partial switch ev.type {
+        case .QUIT:
+            running = false
+        case .WINDOW_RESIZED:
+            screen_width = int(ev.display.data1)
+            screen_height = int(ev.display.data2)
+            r.set_viewport(screen_width, screen_height, 0.1, 100.0)
+            delete(bufs.depth)
+            sdl3.DestroySurface(bufs.surface)
+            init_buffers()
+            shd.proj = r.get_perspective_matrix(
+                fov,
+                f32(screen_height) / f32(screen_width),
+                near_plane,
+                far_plane,
+            )
+        case .KEY_DOWN:
+            if ev.key.key == sdl3.K_W {
+                camera.pos += camera.front * camera_speed
+            }
+            if ev.key.key == sdl3.K_S {
+                camera.pos -= camera.front * camera_speed
+            }
+            if ev.key.key == sdl3.K_D {
+                camera.pos += camera.right * camera_speed
+            }
+            if ev.key.key == sdl3.K_A {
+                camera.pos -= camera.right * camera_speed
+            }
+            if ev.key.key == sdl3.K_SPACE {
+                camera.pos += camera.up * camera_speed
+            }
+            if ev.key.key == sdl3.K_C {
+                camera.pos -= camera.up * camera_speed
+            }
+            if ev.key.key == sdl3.K_ESCAPE {
+                running = false
+            }
+            // debug shit
+            if ev.key.key == sdl3.K_P {
+                fmt.println(camera)
+            }
+        case .MOUSE_MOTION:
+            camera_rotate(ev.motion.xrel, ev.motion.yrel)
+            r.compute_camera(&camera)
+        case .MOUSE_BUTTON_DOWN:
+            mouse_left_down = ev.button.button == sdl3.BUTTON_LEFT
+        case .MOUSE_BUTTON_UP:
+            mouse_left_down = !(ev.button.button == sdl3.BUTTON_LEFT)
+        }
+    }
+}
+
+update :: proc() {
+    process_events()
+    mouse: {
+        mb := sdl3.GetMouseState(&mouse_pos.x, &mouse_pos.y)
+        mouse_pos.x = (mouse_pos.x / f32(screen_width) * 2) - 1
+        mouse_pos.y = ((f32(screen_height) - mouse_pos.y) /
+            f32(screen_height) * 2) - 1
+    }
+    r.compute_camera(&camera)
+}
+light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
+light_source_data := Light_Source_Data{}
+light_objects := []Light_Source{
+    {pos = {3, 0, 3}, color = { 0.1, 0.75, 0.1 }},
+    {pos = {0, 4, -2}, color = { 0.2, 0.3, 0.9 }},
+    {pos = {-1, -2, -3}, color = { 0.4, 0.1, 0.6 }},
+}
+light_object_data := Light_Object_Data{
+    lights = &light_sources,
+    ambient = {1, 1, 1},
+    ambient_strength = 0.10,
+    directional = { 0, -1, 0 },
+    dir_strength = 0.50,
+    diffuse_strength = 0.50,
+    specular_strength = 0.90,
+    atten_c = 1.0,
+    atten_l = 0.07,
+    atten_q = 0.017,
+}
+draw :: proc() {
+    r.DO_FACE_CULLING = .BACK
+    // rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
+    // shd.model = rotm * linalg.identity(r.mat4)
+
+    r.clear_color(0, 0, 0)
+    r.clear_depth()
+    r.bind_mesh(cube_v3n3t2, &cube_v3n3t2_vac)
+    r.bind_shader(light_source_shader)
+    light_source_data.view = r.get_look_at_matrix(&camera)
+    light_source_data.proj = r.get_perspective_matrix(
+        fov,
+        f32(screen_height) / f32(screen_width),
+        near_plane,
+        far_plane,
+    )
+    for ls in light_sources {
+        light_source_data.model = r.get_translation_matrix(ls.pos) *
+            r.get_scale_matrix({.5, .5, .5}) *
+            linalg.identity(r.mat4)
+        light_source_data.color = ls.color
+        r.draw_triangles()
+    }
+    r.bind_shader(light_object_shader)
+    light_object_data.view = light_source_data.view
+    light_object_data.proj = light_source_data.proj
+    light_object_data.view_pos = camera.pos
+    for lo in light_objects {
+        light_object_data.model = r.get_translation_matrix(lo.pos) *
+            linalg.identity(r.mat4)
+        light_object_data.invt =
+            linalg.transpose(linalg.inverse(light_source_data.model))
+        light_object_data.color = lo.color
+        r.draw_triangles()
+    }
+    // r.draw_triangles()
+    sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
+    sdl3.UpdateWindowSurface(sdl_win)
+    // time.sleep(time.Millisecond * 5)
+    sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
+}
+
 main :: proc() {
 	defer delete(bufs.depth)
 
@@ -72,8 +200,6 @@ main :: proc() {
 	defer sdl3.DestroySurface(win_surface)
 	defer sdl3.DestroyWindow(sdl_win)
 	sdl3.SetWindowPosition(sdl_win, sdl3.WINDOWPOS_CENTERED, sdl3.WINDOWPOS_CENTERED)
-	// _ = sdl3.SetWindowMouseGrab(sdl_win, true)
-	// _ = sdl3.HideCursor()
 	sdl3.SetWindowMouseGrab(sdl_win, true)
 	_ = sdl3.SetWindowRelativeMouseMode(sdl_win, true)
 
@@ -81,149 +207,18 @@ main :: proc() {
 	camera.pitch = 0
 	camera.front = {0, 0, -1}
 
-	basic_shader.data = &shd
-	r.bind_shader(basic_shader)
 	r.bind_bufs(&bufs)
 	r.set_viewport(screen_width, screen_height, 0.1, 100.0)
-	r.clear_color(0, 0, 0)
-
-
-	shd.model = linalg.identity(r.mat4)
-	shd.proj = r.get_perspective_matrix(
-		fov,
-		f32(screen_height) / f32(screen_width),
-		near_plane,
-		far_plane,
-	)
 	vac := r.Vertex_Attribute_Conf {
 		vs_input_count = 3 + 3, // vert + color
 		attrib_count   = 3, // only color
 	}
-	light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
-	light_source_data := Light_Source_Data{}
-	light_objects := []Light_Source{
-        {pos = {3, 0, 3}, color = { 0.1, 0.75, 0.1 }},
-        {pos = {0, 4, -2}, color = { 0.2, 0.3, 0.9 }},
-        {pos = {-1, -2, -3}, color = { 0.4, 0.1, 0.6 }},
-    }
-	light_source_shader.data = &light_source_data
-    light_object_data := Light_Object_Data{
-        lights = &light_sources,
-        ambient = {1, 1, 1},
-        ambient_strength = 0.10,
-        directional = { 0, -1, 0 },
-        dir_strength = 0.50,
-        diffuse_strength = 0.50,
-        specular_strength = 0.90,
-        atten_c = 1.0,
-        atten_l = 0.07,
-        atten_q = 0.017,
-    }
-	light_object_shader.data = &light_object_data
-    r.BLEND = .ENABLED
-    r.set_blend_func(.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA)
-	rot: f32 = 0.0
-	loop: for {
-		ev: sdl3.Event
-		for sdl3.PollEvent(&ev) {
-			#partial switch ev.type {
-			case .QUIT:
-				break loop
-			case .WINDOW_RESIZED:
-				screen_width = int(ev.display.data1)
-				screen_height = int(ev.display.data2)
-				r.set_viewport(screen_width, screen_height, 0.1, 100.0)
-				delete(bufs.depth)
-				sdl3.DestroySurface(bufs.surface)
-				init_buffers()
-				shd.proj = r.get_perspective_matrix(
-					fov,
-					f32(screen_height) / f32(screen_width),
-					near_plane,
-					far_plane,
-				)
-			case .KEY_DOWN:
-				if ev.key.key == sdl3.K_W {
-					camera.pos += camera.front * camera_speed
-				}
-				if ev.key.key == sdl3.K_S {
-					camera.pos -= camera.front * camera_speed
-				}
-				if ev.key.key == sdl3.K_D {
-					camera.pos += camera.right * camera_speed
-				}
-				if ev.key.key == sdl3.K_A {
-					camera.pos -= camera.right * camera_speed
-				}
-				if ev.key.key == sdl3.K_SPACE {
-					camera.pos += camera.up * camera_speed
-				}
-				if ev.key.key == sdl3.K_C {
-					camera.pos -= camera.up * camera_speed
-				}
-				if ev.key.key == sdl3.K_ESCAPE {
-					break loop
-				}
-				// debug shit
-				if ev.key.key == sdl3.K_P {
-					fmt.println(camera)
-				}
-			case .MOUSE_MOTION:
-				camera_rotate(ev.motion.xrel, ev.motion.yrel)
-				r.compute_camera(&camera)
-			case .MOUSE_BUTTON_DOWN:
-				mouse_left_down = ev.button.button == sdl3.BUTTON_LEFT
-			case .MOUSE_BUTTON_UP:
-				mouse_left_down = !(ev.button.button == sdl3.BUTTON_LEFT)
-			}
-		}
-		mouse: {
-			mb := sdl3.GetMouseState(&mouse_pos.x, &mouse_pos.y)
-			mouse_pos.x = (mouse_pos.x / f32(screen_width) * 2) - 1
-			mouse_pos.y = ((f32(screen_height) - mouse_pos.y) /
-                f32(screen_height) * 2) - 1
-		}
-		r.DO_FACE_CULLING = .BACK
-		r.compute_camera(&camera)
-		shd.view = r.get_look_at_matrix(&camera)
-		// rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
-		// shd.model = rotm * linalg.identity(r.mat4)
-
-		r.clear_color(0, 0, 0)
-		r.clear_depth()
-		r.bind_mesh(cube_v3n3t2, &cube_v3n3t2_vac)
-		r.bind_shader(light_source_shader)
-		light_source_data.view = r.get_look_at_matrix(&camera)
-		light_source_data.proj = r.get_perspective_matrix(
-			fov,
-			f32(screen_height) / f32(screen_width),
-			near_plane,
-			far_plane,
-		)
-		for ls in light_sources {
-			light_source_data.model = r.get_translation_matrix(ls.pos) *
-                r.get_scale_matrix({.5, .5, .5}) *
-                linalg.identity(r.mat4)
-			light_source_data.color = ls.color
-			r.draw_triangles()
-		}
-		r.bind_shader(light_object_shader)
-        light_object_data.view = light_source_data.view
-        light_object_data.proj = light_source_data.proj
-        light_object_data.view_pos = camera.pos
-        for lo in light_objects {
-			light_object_data.model = r.get_translation_matrix(lo.pos) *
-                linalg.identity(r.mat4)
-            light_object_data.invt =
-                linalg.transpose(linalg.inverse(light_source_data.model))
-			light_object_data.color = lo.color
-			r.draw_triangles()
-        }
-		rot += 0.02
-		// r.draw_triangles()
-		sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
-		sdl3.UpdateWindowSurface(sdl_win)
-		// time.sleep(time.Millisecond * 5)
-		sdl3.FillSurfaceRect(win_surface, nil, 0x00000000)
+    light_source_shader.data = &light_source_data
+    light_object_shader.data = &light_object_data
+    // r.BLEND = .ENABLED
+    // r.set_blend_func(.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA)
+	loop: for ;running;{
+        update()
+        draw()
 	}
 }

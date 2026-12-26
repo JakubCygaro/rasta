@@ -5,13 +5,11 @@ import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
-import "core:slice"
-import "core:time"
 import r "renderer"
 import "vendor:sdl3"
 
-screen_width := 800
-screen_height := 600
+screen_width := 1000
+screen_height := 800
 near_plane: f32 = 0.10
 far_plane: f32 = 100.0
 fov: f32 = 45
@@ -104,9 +102,9 @@ main :: proc() {
 	light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
 	light_source_data := Light_Source_Data{}
 	light_objects := []Light_Source{
-        {pos = {5, 0, 5}, color = { 0.1, 0.75, 0.1 }},
-        {pos = {0, 7, -3}, color = { 0.2, 0.3, 0.9 }},
-        {pos = {-1, -5, -3}, color = { 0.4, 0.1, 0.6 }},
+        {pos = {3, 0, 3}, color = { 0.1, 0.75, 0.1 }},
+        {pos = {0, 4, -2}, color = { 0.2, 0.3, 0.9 }},
+        {pos = {-1, -2, -3}, color = { 0.4, 0.1, 0.6 }},
     }
 	light_source_shader.data = &light_source_data
     light_object_data := Light_Object_Data{
@@ -214,17 +212,6 @@ main :: proc() {
 			light_object_data.color = lo.color
 			r.draw_triangles()
         }
-		// r.draw_triangles()
-		// shd.model = r.get_translation_matrix(10, 0, 0) * linalg.identity(r.mat4)
-		// r.draw_triangles()
-		// r.bind_mesh(triangle, &vac)
-		// r.DO_FACE_CULLING = .NONE
-		// shd.model =
-		// 	r.get_rotation_matrix({1.0, 0, 0}, rot) *
-		// 	r.get_translation_matrix(-5, 0, 0) *
-		// 	linalg.identity(r.mat4)
-		// r.draw_triangles()
-
 		rot += 0.02
 		// r.draw_triangles()
 		sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)

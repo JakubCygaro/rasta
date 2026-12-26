@@ -9,6 +9,6 @@ sure what sort of game that will be yet. I suppose a basic FPS?
 ## Resources that help/helped me along the way
 
 - Mathematics for 3D Game Programming and Computer Graphics (Eric Lengyel)
-- (This blog)[https://lisyarus.github.io/blog/posts/implementing-a-tiny-cpu-rasterizer-part-5.html]
-- (Learn OpenGL)[https://learnopengl.com/]
-- (This cool website)[https://www.scratchapixel.com/lessons/]
+- [This blog](https://lisyarus.github.io/blog/posts/implementing-a-tiny-cpu-rasterizer-part-5.html)
+- [Learn OpenGL](https://learnopengl.com/)
+- [This cool website](https://www.scratchapixel.com/lessons/)

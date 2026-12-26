@@ -1,8 +1,7 @@
-- alpha blending
-- basic lighting
 - delta time
 - fps limiter
 - fps-like movement, jumping - with ground collision detection
+- frustrum culling
 - 2d textures and their sampling
 - obj file model loading
 - cube maps for skybox stuff

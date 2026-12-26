@@ -42,6 +42,9 @@ Light_Object_Data :: struct {
     directional: r.vec3,
     dir_strength: f32,
     diffuse_strength: f32,
+    specular_strength: f32,
+    atten_c, atten_l, atten_q: f32,
+    view_pos : r.vec3,
 }
 
 light_object_shader := r.Shader {
@@ -62,17 +65,30 @@ light_object_vert :: proc(d: rawptr, l: r.Layout, out: r.Layout) -> r.vec4 {
 	//TODO: calculate the color
     color: r.vec3
     ambient := d.ambient * d.ambient_strength;
-    diffuse: r.vec3
+    diffuse, specular: r.vec3
 	for i := 0; i < len(d.lights); i += 1 {
         light := &d.lights[i]
+        distance := linalg.distance(light.pos, world.xyz)
+        att := 1.0 /
+            (d.atten_c + d.atten_l * distance + d.atten_q * distance * distance)
 
         dir_to_light := linalg.normalize(light.pos - world.xyz)
-        diff := math.max(
-            linalg.dot(norm.xyz, dir_to_light), 0) *
+        norm_light_dot := linalg.dot(norm.xyz, dir_to_light)
+        diff := math.max(norm_light_dot, 0) *
             d.diffuse_strength
-        diffuse += diff * light.color
+        diffuse += diff * light.color * att
+
+        world_to_camera := linalg.normalize(d.view_pos - world.xyz)
+        reflection := linalg.normalize(2 * norm_light_dot * (norm.xyz - dir_to_light))
+        reflection = linalg.reflect(-dir_to_light, norm.xyz)
+        spec := math.pow(
+            math.max(
+                linalg.dot(world_to_camera, reflection),
+                0.0),
+            32.0)
+        specular += d.specular_strength * spec * light.color * att
 	}
-    color = (ambient + diffuse) * d.color
+    color = (ambient + diffuse + specular) * d.color
     out.v3[Light_Object_Idx.COLOR_OUT] = color
 	return d.proj * d.view * world
 }

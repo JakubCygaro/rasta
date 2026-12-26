@@ -49,14 +49,43 @@ vert :: proc(v: vec3 = {}, n: vec3 = {}, c: vec4 = {}) -> Vert {
 	return Vert{vert = v, norm = n, color = c}
 }
 
-FaceCull :: enum {
+Face_Cull :: enum {
 	FRONT,
 	BACK,
 	NONE,
 }
-DepthTest :: enum {
+Depth_Test :: enum {
 	DO_DEPTH_TEST,
 	NO_DEPTH_TEST,
+}
+
+Alpha_Blending :: enum {
+    DISABLED,
+    ENABLED,
+}
+
+Blend_Factor :: enum {
+    ZERO,
+    ONE,
+    SRC_COLOR,
+    ONE_MINUS_SRC_COLOR,
+    DST_COLOR,
+    ONE_MINUS_DST_COLOR,
+    SRC_ALPHA,
+    ONE_MINUS_SRC_ALPHA,
+    DST_ALPHA,
+    ONE_MINUS_DST_ALPHA,
+    CONSTANT_COLOR,
+    ONE_MINUS_CONSTANT_COLOR,
+    CONSTANT_ALPHA,
+    ONE_MINUS_CONSTANT_ALPHA,
+}
+Blend_Op :: enum {
+    PLUS,
+    MINUS,
+    REVERSE_MINUS,
+    MAX,
+    MIN,
 }
 
 Shader :: struct {
@@ -103,6 +132,10 @@ _vac: ^Vertex_Attribute_Conf
 _ebuf: ^Element_Buffer
 @(private)
 _near, _far: f32
+@(private)
+_blend_src, _blend_dst: Blend_Factor
+@(private)
+_blend_op: Blend_Op = .PLUS
 
 bind_mesh :: proc(m: Mesh, vac: ^Vertex_Attribute_Conf) {
 	_mesh, _vac = m, vac
@@ -117,12 +150,16 @@ set_viewport :: proc(w, h: int, n, f: f32) {
 	_w, _h = w, h
 	_near, _far = n, f
 }
-// set_near_far :: proc(n, f: f32) {
-// 	_near, _far = n, f
-// }
+set_blend_func :: proc(src, dst: Blend_Factor) {
+    _blend_src, _blend_dst = src, dst
+}
+set_blend_op :: proc(op: Blend_Op) {
+    _blend_op = op
+}
 
-DO_FACE_CULLING: FaceCull = .BACK
-DEPTH_TEST: DepthTest = .DO_DEPTH_TEST
+DO_FACE_CULLING: Face_Cull = .BACK
+DEPTH_TEST: Depth_Test = .DO_DEPTH_TEST
+BLEND: Alpha_Blending  = .DISABLED
 
 clear_color :: proc {
 	clear_color_f3,
@@ -377,6 +414,12 @@ draw_triangles :: proc() {
 					l1 /= lsum; l2 /= lsum; l3 /= lsum
 					cli := #force_inline interpolate_attribs(cl1, cl2, cl3, l1, l2, l3)
 					color := fs(d, &cli.vert, Layout{f = cli.attribs[:]})
+
+                    if BLEND == .ENABLED {
+                        color = #force_inline blend(
+                            color,
+                            get_pixel_vec4(_bufs.surface, x, y))
+                    }
 					// color.a = 1.0
 					pxl_color: u32
 					when ODIN_ENDIAN == .Little {
@@ -390,7 +433,54 @@ draw_triangles :: proc() {
 		}
 	}
 }
+@(private)
+blend :: proc(src, dst: vec4) -> vec4 {
+    color: vec4
+    f_src: f32
+    #partial switch _blend_src {
+    case .ZERO:
+        f_src = 0
+    case .ONE:
+        f_src = 1
+    case .SRC_ALPHA:
+        f_src = src.a
+    case .ONE_MINUS_SRC_ALPHA:
+        f_src = 1 - src.a
+    case .DST_ALPHA:
+        f_src = dst.a
+    case .ONE_MINUS_DST_ALPHA:
+        f_src = 1 - dst.a
+    case .CONSTANT_ALPHA:
+    case .ONE_MINUS_CONSTANT_ALPHA:
+    }
+    f_dst: f32
+    #partial switch _blend_dst {
+    case .ZERO:
+        f_dst = 0
+    case .ONE:
+        f_dst = 1
+    case .SRC_ALPHA:
+        f_dst = src.a
+    case .ONE_MINUS_SRC_ALPHA:
+        f_dst = 1 - src.a
+    case .DST_ALPHA:
+        f_dst = dst.a
+    case .ONE_MINUS_DST_ALPHA:
+        f_dst = 1 - dst.a
+    case .CONSTANT_ALPHA:
+    case .ONE_MINUS_CONSTANT_ALPHA:
+    }
+    #partial switch _blend_op {
+    case .PLUS:
+        color = src * f_src + dst * f_dst
+    case .MINUS:
+        color = src * f_src - dst * f_dst
+    case .REVERSE_MINUS:
+        color = dst * f_dst - src * f_src
+    }
 
+    return color
+}
 @(private)
 interpolate_attribs :: proc(c1, c2, c3: ^Clipped, l1, l2, l3: f32) -> Clipped {
 	cout: Clipped
@@ -405,7 +495,27 @@ get_pixel_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> u32 {
 	return (#force_inline get_pixel_ptr_u32(surf, x, y))^
 }
 get_pixel_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> u8 {
-	return (#force_inline get_pixel_ptr_u8(surf, x, y))^
+    pxl := #force_inline get_pixel_ptr_u8(surf, x, y)
+    return pxl[0]
+}
+@(private)
+get_pixel_vec4 :: proc(surf: ^sdl3.Surface, x, y: int) -> vec4 {
+	pxl := #force_inline get_pixel_ptr_u8(surf, x, y)
+    when ODIN_ENDIAN == .Little {
+        return vec4{
+            f32(pxl[3]) / 255.0,
+            f32(pxl[2]) / 255.0,
+            f32(pxl[1]) / 255.0,
+            f32(pxl[0]) / 255.0,
+        }
+    } else {
+        return vec4{
+            f32(pxl[0]) / 255.0,
+            f32(pxl[1]) / 255.0,
+            f32(pxl[2]) / 255.0,
+            f32(pxl[3]) / 255.0,
+        }
+    }
 }
 
 @(private)
@@ -414,9 +524,9 @@ get_pixel_ptr_u32 :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u32 {
 	return transmute(^u32)pxl
 }
 @(private)
-get_pixel_ptr_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> ^u8 {
+get_pixel_ptr_u8 :: proc(surf: ^sdl3.Surface, x, y: int) -> [^]u8 {
 	pxls := transmute([^]u8)surf.pixels
-	pxl := &pxls[y * int(surf.pitch) + x * 4]
+	pxl := pxls[y * int(surf.pitch) + x * 4:]
 	return pxl
 }
 

@@ -114,8 +114,14 @@ main :: proc() {
         directional = { 0, -1, 0 },
         dir_strength = 0.50,
         diffuse_strength = 0.50,
+        specular_strength = 0.90,
+        atten_c = 1.0,
+        atten_l = 0.07,
+        atten_q = 0.017,
     }
 	light_object_shader.data = &light_object_data
+    r.BLEND = .ENABLED
+    r.set_blend_func(.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA)
 	rot: f32 = 0.0
 	loop: for {
 		ev: sdl3.Event
@@ -204,6 +210,7 @@ main :: proc() {
 		r.bind_shader(light_object_shader)
         light_object_data.view = light_source_data.view
         light_object_data.proj = light_source_data.proj
+        light_object_data.view_pos = camera.pos
         for lo in light_objects {
 			light_object_data.model = r.get_translation_matrix(lo.pos) *
                 linalg.identity(r.mat4)

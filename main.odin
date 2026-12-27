@@ -11,8 +11,6 @@ import "vendor:sdl3"
 running := true
 screen_width := 1000
 screen_height := 800
-near_plane: f32 = 0.10
-far_plane: f32 = 100.0
 fov: f32 = 45
 sdl_win: ^sdl3.Window
 win_surface: ^sdl3.Surface
@@ -21,8 +19,6 @@ mouse_left_down: bool
 
 bufs := r.Buffers{}
 shd := Basic_Shader_Data{}
-camera := r.Camera{}
-camera_speed: f32 = 0.05
 
 init_buffers :: proc() {
 	bufs.surface = sdl3.CreateSurface(c.int(screen_width), c.int(screen_height), .RGBA32)
@@ -30,8 +26,7 @@ init_buffers :: proc() {
 	bufs.depth = make([]u16, screen_width * screen_height)
 }
 
-
-camera_rotate :: proc(yaw, pitch: f32) {
+camera_rotate :: proc(yaw, pitch: f32, camera: ^r.Camera) {
 	@(static) first_move := true
 	if first_move {
 		first_move = false
@@ -60,45 +55,54 @@ process_events :: proc() {
         case .WINDOW_RESIZED:
             screen_width = int(ev.display.data1)
             screen_height = int(ev.display.data2)
-            r.set_viewport(screen_width, screen_height, 0.1, 100.0)
+            r.set_viewport(screen_width,
+                screen_height,
+                GAME_STATE.near_plane,
+                GAME_STATE.far_plane)
             delete(bufs.depth)
             sdl3.DestroySurface(bufs.surface)
             init_buffers()
             shd.proj = r.get_perspective_matrix(
                 fov,
                 f32(screen_height) / f32(screen_width),
-                near_plane,
-                far_plane,
+                GAME_STATE.near_plane,
+                GAME_STATE.far_plane,
             )
         case .KEY_DOWN:
             if ev.key.key == sdl3.K_W {
-                camera.pos += camera.front * camera_speed
+                GAME_STATE.camera.pos += GAME_STATE.camera.front *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_S {
-                camera.pos -= camera.front * camera_speed
+                GAME_STATE.camera.pos -= GAME_STATE.camera.front *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_D {
-                camera.pos += camera.right * camera_speed
+                GAME_STATE.camera.pos += GAME_STATE.camera.right *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_A {
-                camera.pos -= camera.right * camera_speed
+                GAME_STATE.camera.pos -= GAME_STATE.camera.right *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_SPACE {
-                camera.pos += camera.up * camera_speed
+                GAME_STATE.camera.pos += GAME_STATE.camera.up *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_C {
-                camera.pos -= camera.up * camera_speed
+                GAME_STATE.camera.pos -= GAME_STATE.camera.up *
+                    GAME_STATE.camera_speed * GAME_STATE.delta_time
             }
             if ev.key.key == sdl3.K_ESCAPE {
                 running = false
             }
             // debug shit
             if ev.key.key == sdl3.K_P {
-                fmt.println(camera)
+                fmt.println(GAME_STATE.camera)
             }
         case .MOUSE_MOTION:
-            camera_rotate(ev.motion.xrel, ev.motion.yrel)
-            r.compute_camera(&camera)
+            camera_rotate(ev.motion.xrel, ev.motion.yrel, &GAME_STATE.camera)
+            r.compute_camera(&GAME_STATE.camera)
         case .MOUSE_BUTTON_DOWN:
             mouse_left_down = ev.button.button == sdl3.BUTTON_LEFT
         case .MOUSE_BUTTON_UP:
@@ -115,7 +119,7 @@ update :: proc() {
         mouse_pos.y = ((f32(screen_height) - mouse_pos.y) /
             f32(screen_height) * 2) - 1
     }
-    r.compute_camera(&camera)
+    r.compute_camera(&GAME_STATE.camera)
 }
 light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
 light_source_data := Light_Source_Data{}
@@ -145,12 +149,12 @@ draw :: proc() {
     r.clear_depth()
     r.bind_mesh(cube_v3n3t2, &cube_v3n3t2_vac)
     r.bind_shader(light_source_shader)
-    light_source_data.view = r.get_look_at_matrix(&camera)
+    light_source_data.view = r.get_look_at_matrix(&GAME_STATE.camera)
     light_source_data.proj = r.get_perspective_matrix(
         fov,
         f32(screen_height) / f32(screen_width),
-        near_plane,
-        far_plane,
+        GAME_STATE.near_plane,
+        GAME_STATE.far_plane,
     )
     for ls in light_sources {
         light_source_data.model = r.get_translation_matrix(ls.pos) *
@@ -162,7 +166,7 @@ draw :: proc() {
     r.bind_shader(light_object_shader)
     light_object_data.view = light_source_data.view
     light_object_data.proj = light_source_data.proj
-    light_object_data.view_pos = camera.pos
+    light_object_data.view_pos = GAME_STATE.camera.pos
     for lo in light_objects {
         light_object_data.model = r.get_translation_matrix(lo.pos) *
             linalg.identity(r.mat4)
@@ -203,12 +207,18 @@ main :: proc() {
 	sdl3.SetWindowMouseGrab(sdl_win, true)
 	_ = sdl3.SetWindowRelativeMouseMode(sdl_win, true)
 
-	camera.pos = {0, 0, 4}
-	camera.pitch = 0
-	camera.front = {0, 0, -1}
+	GAME_STATE.camera.pos = {0, 0, 4}
+	GAME_STATE.camera.pitch = 0
+	GAME_STATE.camera.front = {0, 0, -1}
+    GAME_STATE.camera_speed = 0.01
+    GAME_STATE.near_plane = 0.1
+    GAME_STATE.far_plane = 100.0
 
 	r.bind_bufs(&bufs)
-	r.set_viewport(screen_width, screen_height, 0.1, 100.0)
+	r.set_viewport(screen_width,
+        screen_height,
+        GAME_STATE.near_plane,
+        GAME_STATE.far_plane)
 	vac := r.Vertex_Attribute_Conf {
 		vs_input_count = 3 + 3, // vert + color
 		attrib_count   = 3, // only color
@@ -217,7 +227,13 @@ main :: proc() {
     light_object_shader.data = &light_object_data
     // r.BLEND = .ENABLED
     // r.set_blend_func(.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA)
+    now, last: u64 = 0, 0
+    now = u64(sdl3.GetPerformanceCounter())
 	loop: for ;running;{
+        last = now
+        now = u64(sdl3.GetPerformanceCounter())
+        GAME_STATE.delta_time =
+            f32(f32(now - last) * 1000 / f32(sdl3.GetPerformanceFrequency()))
         update()
         draw()
 	}

@@ -122,6 +122,7 @@ update :: proc() {
             f32(screen_height) * 2) - 1
     }
     r.compute_camera(&GAME_STATE.camera)
+    rot += 0.01
 }
 light_sources := []Light_Source{{pos = {0, 0, 0}, color = {1, 1, 1}}}
 light_source_data := Light_Source_Data{}
@@ -136,16 +137,17 @@ light_object_data := Light_Object_Data{
     ambient_strength = 0.10,
     directional = { 0, -1, 0 },
     dir_strength = 0.50,
-    diffuse_strength = 0.50,
+    diffuse_strength = 0.79,
     specular_strength = 0.90,
     atten_c = 1.0,
     atten_l = 0.07,
     atten_q = 0.017,
 }
 texture: r.Texture
+rot: f32 = 0.0
 draw :: proc() {
     r.DO_FACE_CULLING = .BACK
-    // rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
+    rotm := r.get_rotation_matrix({1.0, 0.0, 0.0}, rot)
     // shd.model = rotm * linalg.identity(r.mat4)
 
     r.clear_color(0, 0, 0)
@@ -160,10 +162,13 @@ draw :: proc() {
         GAME_STATE.far_plane,
     )
     r.TEXTURES[0] = &texture
-    for ls in light_sources {
-        light_source_data.model = r.get_translation_matrix(ls.pos) *
+    for ls, i in light_sources {
+        m :=
+            r.get_translation_matrix(ls.pos) *
+            (i == 0 ? rotm : linalg.identity(r.mat4)) *
             r.get_scale_matrix({.5, .5, .5}) *
             linalg.identity(r.mat4)
+        light_source_data.model = m;
         light_source_data.color = ls.color
         r.draw_triangles()
     }
@@ -175,7 +180,7 @@ draw :: proc() {
         light_object_data.model = r.get_translation_matrix(lo.pos) *
             linalg.identity(r.mat4)
         light_object_data.invt =
-            linalg.transpose(linalg.inverse(light_source_data.model))
+            linalg.transpose(linalg.inverse(light_object_data.model))
         light_object_data.color = lo.color
         r.draw_triangles()
     }

@@ -1,7 +1,7 @@
+- 2d textures and their sampling
 - fps limiter
 - fps-like movement, jumping - with ground collision detection
 - frustrum culling
-- 2d textures and their sampling
 - font rendering (my god)
 - obj file model loading
 - cube maps for skybox stuff

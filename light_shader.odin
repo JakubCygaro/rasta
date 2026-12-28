@@ -13,6 +13,8 @@ light_source_shader := r.Shader {
 
 Light_Source_Idx :: enum {
 	VERT_IN = 0,
+    TEX2_IN = 3,
+    TEX2_OUT = 0,
 }
 
 Light_Source_Data :: struct {
@@ -22,11 +24,16 @@ Light_Source_Data :: struct {
 
 light_source_vert :: proc(d: rawptr, l: r.Layout, out: r.Layout) -> r.vec4 {
 	d := transmute(^Light_Source_Data)d
+    tex := l.v2[Light_Source_Idx.TEX2_IN]
+    out.v2[Light_Source_Idx.TEX2_OUT] = tex
 	return d.proj * d.view * d.model * r.vec4{**l.v3[Light_Source_Idx.VERT_IN], 1.0}
 }
 light_source_frag :: proc(d: rawptr, vin: ^r.vec4, in_: r.Layout) -> r.vec4 {
 	d := transmute(^Light_Source_Data)d
-	return r.vec4{**d.color, 1.0}
+    tex := in_.v2[Light_Source_Idx.TEX2_OUT]
+    color := r.texture2d(tex, 0)
+	// return r.vec4{**d.color, 1.0}
+	return r.vec4{**color.rgb, 1.0}
 }
 
 Light_Source :: struct {

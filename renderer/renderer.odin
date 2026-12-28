@@ -16,6 +16,46 @@ mat4 :: matrix[4, 4]f32
 mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
 
+MAX_TEXTURE_COUNT :: 8
+
+Texture_Layout :: enum {
+    GRAY = 1,
+    GRAY_ALPHA = 2,
+    RGB = 3,
+    RGBA = 4,
+}
+Texture_Wrap :: enum {
+    REPEAT,
+    MIRRORED_REPEAT,
+    CLAMP_TO_EDGE,
+    CLAMP_TO_BORDER,
+}
+
+Texture2D :: struct {
+    w, h: int,
+    layout: Texture_Layout,
+    s_wrap, t_wrap: Texture_Wrap,
+    border: vec4,
+    data: []u8,
+}
+Texture3D :: struct {
+    front, back, left, right, top, bottom: Texture2D,
+    r_wrap: Texture_Wrap,
+}
+
+Texture :: union {
+    Texture2D,
+    Texture3D,
+}
+
+TEXTURES: [MAX_TEXTURE_COUNT]^Texture
+
+unbind_all_tex :: proc() {
+    for _, i in TEXTURES {
+        TEXTURES[i] = nil
+    }
+}
+
 Camera :: struct {
 	pos, pos_z_dir, right, up, front: vec3,
 	pitch, yaw:                       f32,
@@ -114,7 +154,10 @@ Mesh :: []f32
 MAX_ATTRIB_COUNT :: 16
 Vertex_Attributes :: [MAX_ATTRIB_COUNT]f32
 Vertex_Attribute_Conf :: struct {
+    // individual f32 digits per vertex
 	vs_input_count: int,
+    // how many f32 are passed to the fragment shader from the vertex shader
+    // with interpolation
 	attrib_count:   int,
 }
 

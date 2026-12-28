@@ -1,5 +1,7 @@
 package main
 
+import "core:c/libc"
+import img "vendor:stb/image"
 import "core:c"
 import "core:fmt"
 import "core:math"
@@ -71,27 +73,27 @@ process_events :: proc() {
         case .KEY_DOWN:
             if ev.key.key == sdl3.K_W {
                 GAME_STATE.camera.pos += GAME_STATE.camera.front *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_S {
                 GAME_STATE.camera.pos -= GAME_STATE.camera.front *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_D {
                 GAME_STATE.camera.pos += GAME_STATE.camera.right *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_A {
                 GAME_STATE.camera.pos -= GAME_STATE.camera.right *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_SPACE {
                 GAME_STATE.camera.pos += GAME_STATE.camera.up *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_C {
                 GAME_STATE.camera.pos -= GAME_STATE.camera.up *
-                    GAME_STATE.camera_speed * GAME_STATE.delta_time
+                    GAME_STATE.camera_speed
             }
             if ev.key.key == sdl3.K_ESCAPE {
                 running = false
@@ -140,6 +142,7 @@ light_object_data := Light_Object_Data{
     atten_l = 0.07,
     atten_q = 0.017,
 }
+texture: r.Texture
 draw :: proc() {
     r.DO_FACE_CULLING = .BACK
     // rotm := r.get_rotation_matrix({0, 1.0, 0}, rot)
@@ -156,6 +159,7 @@ draw :: proc() {
         GAME_STATE.near_plane,
         GAME_STATE.far_plane,
     )
+    r.TEXTURES[0] = &texture
     for ls in light_sources {
         light_source_data.model = r.get_translation_matrix(ls.pos) *
             r.get_scale_matrix({.5, .5, .5}) *
@@ -207,10 +211,24 @@ main :: proc() {
 	sdl3.SetWindowMouseGrab(sdl_win, true)
 	_ = sdl3.SetWindowRelativeMouseMode(sdl_win, true)
 
+    f := libc.fopen("jakup.png", "r")
+    defer libc.free(f)
+    x, y, ch: c.int
+    d := img.load_from_file(f, &x, &y, &ch, 4)
+    defer img.image_free(d)
+    tex: r.Texture2D
+    tex.w = int(x)
+    tex.h = int(y)
+    tex.layout = r.Texture_Layout(ch)
+    tex.data = d[0:y * x * ch]
+    tex.s_wrap = .REPEAT
+    tex.t_wrap = .REPEAT
+    texture = tex
+
 	GAME_STATE.camera.pos = {0, 0, 4}
 	GAME_STATE.camera.pitch = 0
 	GAME_STATE.camera.front = {0, 0, -1}
-    GAME_STATE.camera_speed = 0.01
+    GAME_STATE.camera_speed = 0.10
     GAME_STATE.near_plane = 0.1
     GAME_STATE.far_plane = 100.0
 

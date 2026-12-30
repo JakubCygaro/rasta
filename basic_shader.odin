@@ -1,6 +1,6 @@
 package main
 
-import r "renderer"
+import r "src/renderer"
 
 Basic_Shader_Data :: struct {
 	model: r.mat4,

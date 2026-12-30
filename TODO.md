@@ -1,8 +1,8 @@
-- 2d textures and their sampling
 - fps limiter
+- obj file model loading
 - fps-like movement, jumping - with ground collision detection
 - frustrum culling
 - font rendering (my god)
-- obj file model loading
 - cube maps for skybox stuff
 - hitscan shooting eventually
+- parallel rendering

@@ -3,7 +3,7 @@ package main
 import "core:math"
 import "core:math/linalg"
 import "core:fmt"
-import r "renderer"
+import r "src/renderer"
 
 
 light_source_shader := r.Shader {

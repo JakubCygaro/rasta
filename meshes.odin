@@ -1,6 +1,6 @@
 package main
 
-import r "renderer"
+import r "src/renderer"
 
 cube := r.Mesh {
 	-0.5, -0.5, -0.5, 1, 0, 0,

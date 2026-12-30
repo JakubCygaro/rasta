@@ -1,6 +1,6 @@
 package main
 
-import "renderer"
+import "src/renderer"
 
 Game_State :: struct {
     delta_time: f32,

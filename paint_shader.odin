@@ -1,7 +1,7 @@
 package main
 import "core:math"
 import "core:fmt"
-import r "renderer"
+import r "src/renderer"
 
 paint_radius: f32 = 0.1
 paint_color: r.vec3 = {1, 0, 0}

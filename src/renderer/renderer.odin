@@ -16,6 +16,7 @@ mat4 :: matrix[4, 4]f32
 mat3 :: matrix[3, 3]f32
 mat2 :: matrix[2, 2]f32
 
+
 MAX_TEXTURE_COUNT :: 8
 
 Texture_Layout :: enum {
@@ -37,6 +38,7 @@ Texture2D :: struct {
     s_wrap, t_wrap: Texture_Wrap,
     border: vec4,
     data: []u8,
+    stb_data_ptr: rawptr,
 }
 Texture3D :: struct {
     front, back, left, right, top, bottom: Texture2D,
@@ -48,11 +50,15 @@ Texture :: union {
     Texture3D,
 }
 
-TEXTURES: [MAX_TEXTURE_COUNT]^Texture
+
+textures :: proc() -> []^Texture {
+    return state().TEXTURES[:]
+}
+
 
 unbind_all_tex :: proc() {
-    for _, i in TEXTURES {
-        TEXTURES[i] = nil
+    for _, i in state().TEXTURES {
+        state().TEXTURES[i] = nil
     }
 }
 
@@ -129,6 +135,7 @@ Blend_Op :: enum {
 }
 
 Shader :: struct {
+    init, deinit: init_proc,
 	vs:   vert_proc,
 	fs:   frag_proc,
 	data: rawptr,
@@ -143,6 +150,7 @@ Layout :: struct #raw_union {
 
 vert_proc :: proc(data: rawptr, loc: Layout, out: Layout) -> vec4
 frag_proc :: proc(data: rawptr, vin: ^vec4, in_: Layout) -> vec4
+init_proc :: proc(data: rawptr)
 
 Buffers :: struct {
 	surface: ^sdl3.Surface,
@@ -161,48 +169,80 @@ Vertex_Attribute_Conf :: struct {
 	attrib_count:   int,
 }
 
+Renderer_State :: struct {
+    w, h: int,
+    bufs: ^Buffers,
+    shader: Shader,
+    mesh: Mesh,
+    vac: ^Vertex_Attribute_Conf,
+    ebuf: ^Element_Buffer,
+    near, far: f32,
+    blend_src, blend_dst: Blend_Factor,
+    blend_op: Blend_Op,
+    elem_buf_ptr: int,
+    face_cull: Face_Cull,
+    depth_test: Depth_Test,
+    blend: Alpha_Blending,
+    TEXTURES: [MAX_TEXTURE_COUNT]^Texture
+}
+
+MAX_STATE_STACK_SIZE :: 32
 @(private)
-_w, _h: int
+_state_stack := [MAX_STATE_STACK_SIZE]Renderer_State {
+    0 = Renderer_State {
+            blend_op = .PLUS,
+            face_cull = .BACK,
+            depth_test = .DO_DEPTH_TEST,
+            blend  = .DISABLED,
+        },
+}
 @(private)
-_bufs: ^Buffers
+_state_stack_ptr: int = 0
 @(private)
-_shader: Shader
-@(private)
-_mesh: Mesh
-@(private)
-_vac: ^Vertex_Attribute_Conf
-@(private)
-_ebuf: ^Element_Buffer
-@(private)
-_near, _far: f32
-@(private)
-_blend_src, _blend_dst: Blend_Factor
-@(private)
-_blend_op: Blend_Op = .PLUS
+state :: proc() -> ^Renderer_State {
+    return &_state_stack[_state_stack_ptr]
+}
+
+push_state :: proc() {
+    _state_stack_ptr += 1
+    assert(_state_stack_ptr < MAX_STATE_STACK_SIZE,
+        "Renderer state stack overflow")
+    state()^ = _state_stack[_state_stack_ptr - 1]
+}
+pop_state :: proc() {
+    _state_stack_ptr -= 1
+    assert(_state_stack_ptr >= 0,
+        "Renderer state stack underflow")
+}
 
 bind_mesh :: proc(m: Mesh, vac: ^Vertex_Attribute_Conf) {
-	_mesh, _vac = m, vac
+	state()^.mesh, state()^.vac = m, vac
 }
 bind_shader :: proc(s: Shader) {
-	_shader = s
+	state()^.shader = s
 }
 bind_bufs :: proc(b: ^Buffers) {
-	_bufs = b
+	state()^.bufs = b
 }
 set_viewport :: proc(w, h: int, n, f: f32) {
-	_w, _h = w, h
-	_near, _far = n, f
+	state()^.w, state()^.h = w, h
+	state()^.near, state()^.far = n, f
 }
 set_blend_func :: proc(src, dst: Blend_Factor) {
-    _blend_src, _blend_dst = src, dst
+    state()^.blend_src, state()^.blend_dst = src, dst
 }
 set_blend_op :: proc(op: Blend_Op) {
-    _blend_op = op
+    state()^.blend_op = op
 }
-
-DO_FACE_CULLING: Face_Cull = .BACK
-DEPTH_TEST: Depth_Test = .DO_DEPTH_TEST
-BLEND: Alpha_Blending  = .DISABLED
+set_face_cull :: proc(fc: Face_Cull) {
+    state()^.face_cull = fc
+}
+set_depth :: proc(dt: Depth_Test) {
+    state()^.depth_test = dt
+}
+set_blend :: proc(bl: Alpha_Blending) {
+    state()^.blend = bl
+}
 
 clear_color :: proc {
 	clear_color_f3,
@@ -211,9 +251,9 @@ clear_color :: proc {
 
 clear_color_f3 :: proc(r, g, b: u8) {
 	sdl3.FillSurfaceRect(
-		_bufs.surface,
+		state().bufs.surface,
 		nil,
-		sdl3.MapRGBA(sdl3.GetPixelFormatDetails(_bufs.surface.format), nil, r, g, b, 1),
+		sdl3.MapRGBA(sdl3.GetPixelFormatDetails(state().bufs.surface.format), nil, r, g, b, 1),
 	)
 }
 clear_color_v3 :: proc(c: vec3) {
@@ -224,10 +264,10 @@ clear_depth :: proc {
 	clear_depth_u16,
 }
 clear_depth_max :: proc() {
-	slice.fill(_bufs.depth, u16(0xffff))
+	slice.fill(state().bufs.depth, u16(0xffff))
 }
 clear_depth_u16 :: proc(d: u16) {
-	slice.fill(_bufs.depth, d)
+	slice.fill(state().bufs.depth, d)
 }
 @(private)
 clip_zw :: proc(z, w: f32) -> bool {
@@ -244,7 +284,7 @@ clip_intersect_edge :: proc(t0, t1: ^Clipped, v0, v1: f32) -> Clipped {
 
 	v: Clipped
 	v.vert = (1 - t) * t0.vert + t * t1.vert
-	for vai in 0 ..< _vac.vs_input_count {
+	for vai in 0 ..< state().vac.vs_input_count {
 		v.attribs[vai] = (1 - t) * t0.attribs[vai] + t * t0.attribs[vai]
 	}
 	return v
@@ -351,50 +391,56 @@ clip_triangles :: proc(verts: []Clipped, begin, end: int) -> int {
 	}
 	return end
 }
-@(private)
-_elem_buf_ptr: int = 0
 
 @(private)
 next_mesh_idx :: proc(current: int) -> (next: int, ok: bool) {
-	if _ebuf == nil {
-		next = current + 3 * _vac.vs_input_count
-		ok = next < len(_mesh)
+    state := state()
+	if state.ebuf == nil {
+		next = current + 3 * state.vac.vs_input_count
+		ok = next < len(state.mesh)
 	} else {
-		_elem_buf_ptr += 1
-		next = _ebuf[_elem_buf_ptr] * 3 * _vac.vs_input_count
-		ok = _elem_buf_ptr < len(_ebuf)
+		state.elem_buf_ptr += 1
+		next = state.ebuf[state.elem_buf_ptr] * 3 * state.vac.vs_input_count
+		ok = state.elem_buf_ptr < len(state.ebuf)
 	}
 	return next, ok
 }
 draw_triangles :: proc() {
-	_elem_buf_ptr = 0
+    state := state()
+	state.elem_buf_ptr = 0
 	p := vec4{}
 	color := vec4{}
-	buf := make([]vec4, len(_mesh), context.temp_allocator)
-	vs, fs, d := _shader.vs, _shader.fs, _shader.data
+	buf := make([]vec4, len(state.mesh), context.temp_allocator)
+	vs, fs, d := state.shader.vs, state.shader.fs, state.shader.data
 	defer free_all(context.temp_allocator)
+    if state.shader.init != nil {
+        state.shader.init(state.shader.data)
+    }
+    if state.shader.deinit != nil {
+        state.shader.deinit(state.shader.data)
+    }
 	ok: bool = true
 	i := 0
 	mesh: for {
 		(ok) or_break
 		clipped: [12]Clipped
 		i0 := i
-		i1 := i + _vac.vs_input_count
-		i2 := i + 2 * _vac.vs_input_count
+		i1 := i + state.vac.vs_input_count
+		i2 := i + 2 * state.vac.vs_input_count
 		i, ok = #force_inline next_mesh_idx(i)
 		clipped[0].vert = vs(
 			d,
-			Layout{f = _mesh[i0:i0 + _vac.vs_input_count]},
+			Layout{f = state.mesh[i0:i0 + state.vac.vs_input_count]},
 			Layout{f = clipped[0].attribs[:]},
 		)
 		clipped[1].vert = vs(
 			d,
-			Layout{f = _mesh[i1:i1 + _vac.vs_input_count]},
+			Layout{f = state.mesh[i1:i1 + state.vac.vs_input_count]},
 			Layout{f = clipped[1].attribs[:]},
 		)
 		clipped[2].vert = vs(
 			d,
-			Layout{f = _mesh[i2:i2 + _vac.vs_input_count]},
+			Layout{f = state.mesh[i2:i2 + state.vac.vs_input_count]},
 			Layout{f = clipped[2].attribs[:]},
 		)
 		clipped_end := #force_inline clip_triangles(clipped[:], 0, 3)
@@ -411,7 +457,7 @@ draw_triangles :: proc() {
 			v2.xyz /= v2.w
 			v3.xyz /= v3.w
 			winding := #force_inline get_winding(v1^, v2^, v3^)
-			#partial switch DO_FACE_CULLING {
+			#partial switch state.face_cull {
 			case .BACK:
 				winding or_continue mesh
 			case .FRONT:
@@ -432,20 +478,20 @@ draw_triangles :: proc() {
 			b_br.x = int(max(r1.x, r2.x, r3.x))
 			b_br.y = int(max(r1.y, r2.y, r3.y))
 
-			for x in max(b_tl.x, 0) ..< min(b_br.x, _w) {
-				for y in max(b_tl.y, 0) ..< min(b_br.y, _h) {
+			for x in max(b_tl.x, 0) ..< min(b_br.x, state.w) {
+				for y in max(b_tl.y, 0) ..< min(b_br.y, state.h) {
 					p.x = f32(x)
 					p.y = f32(y)
 					l1, l2, l3 := #force_inline get_baricentric_for(&p, &r1, &r2, &r3)
 					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
 						continue
 					}
-					if DEPTH_TEST == .DO_DEPTH_TEST {
+					if state.depth_test == .DO_DEPTH_TEST {
 						depth := l1 * r1.z + l2 * r2.z + l3 * r3.z
 						depth = (depth + 1) / 2.0
 						depth_16 := u16(depth * f32(u16(0xffff) - 1))
-						depth_idx := y * _w + x
-						depth_buf := _bufs.depth
+						depth_idx := y * state.w + x
+						depth_buf := state.bufs.depth
 						if depth_buf[depth_idx] < depth_16 {
 							continue
 						} else {
@@ -458,10 +504,10 @@ draw_triangles :: proc() {
 					cli := #force_inline interpolate_attribs(cl1, cl2, cl3, l1, l2, l3)
 					color := fs(d, &cli.vert, Layout{f = cli.attribs[:]})
 
-                    if BLEND == .ENABLED {
+                    if state.blend == .ENABLED {
                         color = #force_inline blend(
                             color,
-                            get_pixel_vec4(_bufs.surface, x, y))
+                            get_pixel_vec4(state.bufs.surface, x, y))
                     }
 					// color.a = 1.0
 					pxl_color: u32
@@ -470,17 +516,24 @@ draw_triangles :: proc() {
 					} else {
 						pxl_color = #force_inline f32color_to_u32rgba(color)
 					}
-					#force_inline set_pixel_u32(_bufs.surface, int(p.x), int(p.y), pxl_color)
+					#force_inline set_pixel_u32(state.bufs.surface,
+                        int(p.x),
+                        int(p.y),
+                        pxl_color)
 				}
 			}
 		}
 	}
+    if state.shader.deinit != nil {
+        state.shader.deinit(state.shader.data)
+    }
 }
 @(private)
 blend :: proc(src, dst: vec4) -> vec4 {
+    state := state()
     color: vec4
     f_src: f32
-    #partial switch _blend_src {
+    #partial switch state.blend_src {
     case .ZERO:
         f_src = 0
     case .ONE:
@@ -497,7 +550,7 @@ blend :: proc(src, dst: vec4) -> vec4 {
     case .ONE_MINUS_CONSTANT_ALPHA:
     }
     f_dst: f32
-    #partial switch _blend_dst {
+    #partial switch state.blend_dst {
     case .ZERO:
         f_dst = 0
     case .ONE:
@@ -513,7 +566,7 @@ blend :: proc(src, dst: vec4) -> vec4 {
     case .CONSTANT_ALPHA:
     case .ONE_MINUS_CONSTANT_ALPHA:
     }
-    #partial switch _blend_op {
+    #partial switch state.blend_op {
     case .PLUS:
         color = src * f_src + dst * f_dst
     case .MINUS:
@@ -528,8 +581,9 @@ blend :: proc(src, dst: vec4) -> vec4 {
 interpolate_attribs :: proc(c1, c2, c3: ^Clipped, l1, l2, l3: f32) -> Clipped {
 	cout: Clipped
 	cout.vert.x = l1 * c1.vert.x + l2 * c2.vert.x + l3 * c3.vert.x
-	for vai in 0 ..< _vac.attrib_count {
-		cout.attribs[vai] = l1 * c1.attribs[vai] + l2 * c2.attribs[vai] + l3 * c3.attribs[vai]
+	for vai in 0 ..< state().vac.attrib_count {
+		cout.attribs[vai] =
+            l1 * c1.attribs[vai] + l2 * c2.attribs[vai] + l3 * c3.attribs[vai]
 	}
 	return cout
 }
@@ -603,5 +657,10 @@ normalize :: proc(v: vec4) -> vec4 {
 
 to_raster :: proc(v: vec4) -> vec4 {
 	floor :: math.floor
-	return vec4{0 = floor(v.x * f32(_w)), 1 = floor(v.y * f32(_h)), 2 = v.z, 3 = v.w}
+	return vec4{
+        0 = floor(v.x * f32(state().w)),
+        1 = floor(v.y * f32(state().h)),
+        2 = v.z,
+        3 = v.w
+    }
 }

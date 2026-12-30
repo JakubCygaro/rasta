@@ -1,13 +1,15 @@
 package main
 
 import "core:c/libc"
+import "src/obj"
+// import "obj"
 import img "vendor:stb/image"
 import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
-import r "renderer"
+import r "src/renderer"
 import "vendor:sdl3"
 
 running := true
@@ -144,9 +146,12 @@ light_object_data := Light_Object_Data{
     atten_q = 0.017,
 }
 texture: r.Texture
+pumpkin: obj.Object
+pumpkin_texture: r.Texture
+shroom: obj.Object
 rot: f32 = 0.0
 draw :: proc() {
-    r.DO_FACE_CULLING = .BACK
+    r.set_face_cull(.BACK)
     rotm := r.get_rotation_matrix({1.0, 0.0, 0.0}, rot)
     // shd.model = rotm * linalg.identity(r.mat4)
 
@@ -161,7 +166,7 @@ draw :: proc() {
         GAME_STATE.near_plane,
         GAME_STATE.far_plane,
     )
-    r.TEXTURES[0] = &texture
+    r.textures()[0] = &texture
     for ls, i in light_sources {
         m :=
             r.get_translation_matrix(ls.pos) *
@@ -172,6 +177,19 @@ draw :: proc() {
         light_source_data.color = ls.color
         r.draw_triangles()
     }
+    r.push_state()
+        r.set_face_cull(.FRONT)
+        r.bind_mesh(shroom.mesh, &cube_v3n3t2_vac)
+        // light_object_data.color = { 1, 0, 0 }
+        // r.textures()[0] = &pumpkin_texture
+        light_source_data.model = r.get_translation_matrix({ 0, -3, 0 }) *
+            // r.get_rotation_matrix({ 1, 0, 0 }, 90) *
+            // r.get_scale_matrix({ 0.7, 0.7, 0.7 }) *
+            linalg.identity(r.mat4)
+        // light_source_data.invt =
+        //     linalg.transpose(linalg.inverse(light_source_data.model))
+        r.draw_triangles()
+    r.pop_state()
     r.bind_shader(light_object_shader)
     light_object_data.view = light_source_data.view
     light_object_data.proj = light_source_data.proj
@@ -184,6 +202,7 @@ draw :: proc() {
         light_object_data.color = lo.color
         r.draw_triangles()
     }
+
     // r.draw_triangles()
     sdl3.BlitSurface(bufs.surface, nil, win_surface, nil)
     sdl3.UpdateWindowSurface(sdl_win)
@@ -216,7 +235,7 @@ main :: proc() {
 	sdl3.SetWindowMouseGrab(sdl_win, true)
 	_ = sdl3.SetWindowRelativeMouseMode(sdl_win, true)
 
-    f := libc.fopen("jakup.png", "r")
+    f := libc.fopen("assets/jakup.png", "r")
     defer libc.free(f)
     x, y, ch: c.int
     d := img.load_from_file(f, &x, &y, &ch, 4)
@@ -229,6 +248,24 @@ main :: proc() {
     tex.s_wrap = .REPEAT
     tex.t_wrap = .REPEAT
     texture = tex
+
+    err: obj.Error
+    if pumpkin, err = obj.load_obj_from_file("assets/Pumkin2.obj"); err != nil {
+        fmt.println(err)
+        err = nil
+    }
+    if pumpkin_texture, err = obj.load_texture_2d_from_file("assets/Pumpkin_Color.png");
+        err != nil {
+        fmt.println(err)
+        err = nil
+    }
+    if shroom, err = obj.load_obj_from_file("assets/Gzib.obj"); err != nil {
+        fmt.println(err)
+        err = nil
+    }
+    // fmt.println(pumpkin.mesh)
+    defer obj.free_object(pumpkin)
+    defer obj.free_texture(pumpkin_texture)
 
 	GAME_STATE.camera.pos = {0, 0, 4}
 	GAME_STATE.camera.pitch = 0

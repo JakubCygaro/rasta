@@ -27,7 +27,7 @@ texture2d_wrap :: proc(wrap: Texture_Wrap, v: ^int, dim: int) -> bool {
 }
 texture2d :: proc(c: vec2, i: int) -> vec4 {
     assert(i >= 0 && i < MAX_TEXTURE_COUNT)
-    t := state().TEXTURES[i]
+    t := state().textures[i]
     stride: int
     if t2d, ok := t.(Texture2D); !ok {
         panic("texture2d() called for non texture2D texture")

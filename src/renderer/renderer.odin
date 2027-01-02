@@ -52,13 +52,13 @@ Texture :: union {
 
 
 textures :: proc() -> []^Texture {
-    return state().TEXTURES[:]
+    return state().textures[:]
 }
 
 
 unbind_all_tex :: proc() {
-    for _, i in state().TEXTURES {
-        state().TEXTURES[i] = nil
+    for _, i in state().textures {
+        state().textures[i] = nil
     }
 }
 
@@ -183,7 +183,14 @@ Renderer_State :: struct {
     face_cull: Face_Cull,
     depth_test: Depth_Test,
     blend: Alpha_Blending,
-    TEXTURES: [MAX_TEXTURE_COUNT]^Texture
+    textures: [MAX_TEXTURE_COUNT]^Texture,
+    polygon_mode: Polygon_Mode,
+    wireframe_margin: f32,
+}
+
+Polygon_Mode :: enum {
+    FILL,
+    LINE,
 }
 
 MAX_STATE_STACK_SIZE :: 32
@@ -194,6 +201,8 @@ _state_stack := [MAX_STATE_STACK_SIZE]Renderer_State {
             face_cull = .BACK,
             depth_test = .DO_DEPTH_TEST,
             blend  = .DISABLED,
+            polygon_mode = .FILL,
+            wireframe_margin = 0.01
         },
 }
 @(private)
@@ -240,15 +249,19 @@ set_face_cull :: proc(fc: Face_Cull) {
 set_depth :: proc(dt: Depth_Test) {
     state()^.depth_test = dt
 }
+set_poly_mode :: proc(m: Polygon_Mode) {
+    state()^.polygon_mode = m
+}
+set_wireframe_margin :: proc(m: f32) {
+    state()^.wireframe_margin = m
+}
 set_blend :: proc(bl: Alpha_Blending) {
     state()^.blend = bl
 }
-
 clear_color :: proc {
 	clear_color_f3,
 	clear_color_v3,
 }
-
 clear_color_f3 :: proc(r, g, b: u8) {
 	sdl3.FillSurfaceRect(
 		state().bufs.surface,
@@ -482,10 +495,23 @@ draw_triangles :: proc() {
 				for y in max(b_tl.y, 0) ..< min(b_br.y, state.h) {
 					p.x = f32(x)
 					p.y = f32(y)
+                    pmode := state.polygon_mode
 					l1, l2, l3 := #force_inline get_baricentric_for(&p, &r1, &r2, &r3)
-					if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
-						continue
-					}
+                    switch pmode {
+                        case .FILL:
+                            if l1 < 0.0 || l2 < 0.0 || l3 < 0.0 {
+                                continue
+                            }
+                        case .LINE:
+                            e31 := math.abs(#force_inline edge_fn(p.xy, r3.xy, r1.xy))
+                            e23 := math.abs(#force_inline edge_fn(p.xy, r2.xy, r3.xy))
+                            e12 := math.abs(#force_inline edge_fn(p.xy, r1.xy, r2.xy))
+                            if e31 > state.wireframe_margin &&
+                                e23 > state.wireframe_margin &&
+                                e12 > state.wireframe_margin {
+                                continue
+                            }
+                    }
 					if state.depth_test == .DO_DEPTH_TEST {
 						depth := l1 * r1.z + l2 * r2.z + l3 * r3.z
 						depth = (depth + 1) / 2.0
@@ -663,4 +689,10 @@ to_raster :: proc(v: vec4) -> vec4 {
         2 = v.z,
         3 = v.w
     }
+}
+
+@(private)
+edge_fn :: proc(p, v0, v1: vec2) -> f32 {
+    e_01 := (p.x - v0.x) * (v1.y - v0.y) - (p.y - v0.y) * (v1.x - v0.x)
+    return e_01
 }

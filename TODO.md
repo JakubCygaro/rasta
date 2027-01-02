@@ -1,7 +1,10 @@
+- fix weird rasterizer bug that causes whole bounding boxes to be drawn filled with solid color
 - fps limiter
-- obj file model loading
-- fps-like movement, jumping - with ground collision detection
 - frustrum culling
+- general collisiong detection and handling
+- fps-like movement, jumping - with ground collision detection
+- binary space partition (or an octree, but BSP seems more general) for
+  static geometry frustrum culling and collision
 - font rendering (my god)
 - cube maps for skybox stuff
 - hitscan shooting eventually

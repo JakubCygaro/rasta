@@ -179,9 +179,11 @@ draw :: proc() {
     }
     r.push_state()
         r.set_face_cull(.FRONT)
-        r.bind_mesh(shroom.mesh, &cube_v3n3t2_vac)
+        // r.set_poly_mode(.LINE)
+        // r.set_wireframe_margin(4.0)
+        r.bind_mesh(pumpkin.mesh, &cube_v3n3t2_vac)
         // light_object_data.color = { 1, 0, 0 }
-        // r.textures()[0] = &pumpkin_texture
+        r.textures()[0] = &pumpkin_texture
         light_source_data.model = r.get_translation_matrix({ 0, -3, 0 }) *
             // r.get_rotation_matrix({ 1, 0, 0 }, 90) *
             // r.get_scale_matrix({ 0.7, 0.7, 0.7 }) *
@@ -250,7 +252,7 @@ main :: proc() {
     texture = tex
 
     err: obj.Error
-    if pumpkin, err = obj.load_obj_from_file("assets/Pumkin2.obj"); err != nil {
+    if pumpkin, err = obj.load_obj_from_file("assets/Pumkin3.obj"); err != nil {
         fmt.println(err)
         err = nil
     }
